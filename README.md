@@ -42,3 +42,9 @@ Full rules in [NIGHTS.md](NIGHTS.md); work order in [BACKLOG.md](BACKLOG.md); ch
 | 2026-12-16 | Flutter, own design system on the widgets layer, GitHub Actions + fastlane |
 | 2026-12-16 | First app: unit converter |
 | 2026-12-24 | Nightly runs auto-merge their PRs once CI passes |
+
+## Standards
+- [ENGINEERING.md](ENGINEERING.md): how every repo is built and tested.
+- [DELIGHT.md](DELIGHT.md): the release checklist for a delightful app.
+- [ANTI-FEATURES.md](ANTI-FEATURES.md): what our apps never do.
+- [research/](research/): app ideas research and the engineering gap analysis.

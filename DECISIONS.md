@@ -11,3 +11,9 @@ One line per decision: date · item · choice · why. Newest last.
 | 2026-12-25 | process | Next app starts when the current one is store-ready, not published | Store accounts aren't bought yet; waiting would stall all work |
 | 2026-12-25 | A4 | Test builds go to a GitHub pre-release named `test-build`, created by CI | The build session can't push tags, but CI's own token can create releases |
 | 2026-12-25 | A4 | Test APKs are signed with a throwaway key generated in CI, never the future store key | Installable for testing, no secret to protect |
+| 2026-12-25 | standards | Adopt ENGINEERING.md, DELIGHT.md and ANTI-FEATURES.md as the bar for every repo | Maintainer asked for maintainable code and delightful apps without dark patterns |
+| 2026-12-25 | standards | ChangeNotifier view models + constructor injection, no provider/riverpod/bloc | Official Flutter guidance, no extra dependency, one pattern for 20 apps |
+| 2026-12-25 | standards | Navigator 1.0 with typed routes; go_router only when deep links are needed | Few screens, no deep links yet |
+| 2026-12-25 | standards | Goldens use the test font, Linux only; coverage 100% packages, 95% apps | Reproducible images; reversible thresholds |
+| 2026-12-25 | standards | `sqflite` is the default SQL store when an app needs one | First-party-adjacent, no codegen |
+| 2026-12-25 | backlog | Apps 2 to 20 wait for the maintainer's picks; timelapse dropped from the proposal, tip folded into a bill splitter | Maintainer's request; weak demand evidence for timelapse |
