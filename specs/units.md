@@ -341,13 +341,13 @@ width ≥ 600 dp and height < 480 dp (keyboard + result both visible). No two-pa
 
 Order respects PLATFORM §8 (PLT items land first where noted). Each is one PR, ≤ ~400 hand-written lines. Every
 item adds its strings in en, pt and es in the same PR (round-1 decision 6) and writes the integration tests for the
-ACs it implements; it's done when those are green in CI. The emulator workflow (PLT-16c) lands before UNT-3.
+ACs it implements; it's done when those are green in CI. The emulator workflow (PLT-16c) and the `serenity_test` `relaunch()` harness (PLT-11) land before UNT-3 (round-2 review SE-115: no app-local relaunch helper).
 
 | Id | Item | Done when | Needs |
 | --- | --- | --- | --- |
 | UNT-1 | Move to kit deps (PLT-5 does the pubspec); Flutter 3.50.4 pin; `serenity.yaml`; managed files via sync; `intl` caret | `serenity_tool check` green; app builds | PLT-5 |
 | UNT-2 | Layout per §8.1: move engine to `domain/` + `data/catalog`, `UnitCatalogRepository` with `Result`, sealed `UnitConverter` (Affine only yet) | engine + repo 100%; old tests pass moved | PLT-8 |
-| UNT-3 | `ConverterViewModel` (with `Clock`) + `ConverterStateRepository` on `PrefKey` (F2); screen becomes a view; fakes in `testing/fakes` | screen has no parse/convert/format calls; VM 100%; F2 AC passes with `relaunch` | UNT-2, PLT-9, PLT-16c |
+| UNT-3 | `ConverterViewModel` (with `Clock`) + `ConverterStateRepository` on `PrefKey` (F2); screen becomes a view; fakes in `testing/fakes` | screen has no parse/convert/format calls; VM 100%; F2 AC passes with `relaunch` | UNT-2, PLT-9, PLT-11, PLT-16c |
 | UNT-4 | Adopt `serenity_text` `LocaleNumberParser` (built in kit by PLT-10) in units (F3) with "Read as" hint; `UnitInputSplitter` (suffix → unit switch, "ignored" hint) | parser table test (≥40 cases, en/pt/es) green in kit; splitter table (km, kmh, oz ambiguity, none); bug "1,000"→1 fixed in units | PLT-10 |
 | UNT-5 | Strict l10n: managed `l10n.yaml`, `@` descriptions for every key, aliases keys, `app_en_US.arb` spellings | CI fails on a removed pt key (tested in a scratch commit) | UNT-1 |
 | UNT-6 | Catalog 1.0: new units + pressure, energy, power (Affine), each factor cited; names + aliases en/pt/es | catalog test: round-trip, known values, every id named | UNT-2, UNT-5 |
@@ -355,7 +355,7 @@ ACs it implements; it's done when those are green in CI. The emulator workflow (
 | UNT-8 | `SignificantFormatter` + `DigitPrecision` (`serenity_text`, PLT-10) + Precision setting (F11) + `UnitsSettingsRepository` with `precision_codec` | F11 AC | UNT-3, PLT-10 |
 | UNT-9 | New converter layout (§6.1): category sheet, Swap icon button, `BigReadout` + `CopyableValue` via core `ClipboardService` (F1, F4, F8), toast | goldens ×8 + tablet; F1/F4/F8 ACs | PLT-12 (W1 + BigReadout + SerenityChip), UNT-8 |
 | UNT-10 | `foldForSearch` (`serenity_text`, PLT-10) + `UnitSearch` + search UI on home and in picker (F5) | search tests in en/pt/es; F5 AC | UNT-6, UNT-9 |
-| UNT-11 | Favorites + recents repositories and chips row (`Wrap` + "More" sheet) (F6, F7) with Undo | F6/F7 ACs; `relaunch` test; 2× text golden of the row | UNT-9, PLT-12 |
+| UNT-11 | Favorites + recents repositories and chips row (`Wrap` + "More" sheet) (F6, F7) with Undo | F6/F7 ACs; `relaunch` test; 2× text golden of the row | UNT-9, PLT-11, PLT-12 |
 | UNT-12 | All units sheet (F9) + mixed results (F10) | F9/F10 ACs; carry test (11.96 in → 1 ft 0 in) | UNT-9 |
 | UNT-13 | `RegionSource` + regional defaults on `RegionDefaults` (F13) | F13 AC with fake region US / BR / GB | UNT-6, PLT-10 |
 | UNT-14 | Settings via core shell (F14), Help with tips, inline tip (F17) | F14/F17 ACs; 7 rows | PLT-13, UNT-9 |

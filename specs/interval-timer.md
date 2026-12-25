@@ -76,7 +76,7 @@ is the manual "Don't keep activities" row of the release checklist.
 | F18 | **Interruptions**: incoming call or another app taking audio focus pauses the run with "Paused: call"; unplugging headphones does not pause | `FakeAudibleSession` emits `interrupted` → state Paused with reason; `becomingNoisy` → still running | 1.0 |
 | F19 | **End summary**: total time, rounds (AMRAP count), "Again" and "Done" | After finish, summary shows total elapsed; "Again" restarts the same workout | MVP |
 | F20 | **Landscape and big-display mode**: run screen reflows to digits filling ≥60% of the short side | Golden at landscape phone and tablet sizes | 1.0 |
-| F21 | **Screen reader**: phase changes announced as a live region (the phase label only; the time readout is a plain focusable value, never a live region, PLATFORM `BigReadout`/`TimerReadout` rule); focusing the time reads "12 seconds left in Work, round 3 of 8"; no per-second announcements | a11y test: semantics live region updates only at segment change; the readout node has no live-region flag | MVP |
+| F21 | **Screen reader**: phase changes are announced by one mechanism only (PLATFORM §5 spoken-values rule; UX-62). Voice cues on → the phase label is a plain focusable node with no live region, and the F12 voice cue is the announcement. Voice cues off or unavailable (F12 `noEngine`/`noVoiceForLocale`) → the phase label is a polite live region updated only at segment change. The time readout is always a plain focusable value, never a live region (PLATFORM `BigReadout`/`TimerReadout` rule); focusing the time reads "12 seconds left in Work, round 3 of 8"; no per-second announcements | a11y tests: (1) with a screen reader and voice cues on, the phase label node has no live-region flag; (2) with voice cues off, and with `availability` = `noEngine`, it has the live-region flag and its semantics update only at segment change; (3) the readout node never has a live-region flag | MVP |
 | F22 | **Export/import** of saved workouts (core `ExportEnvelope`, JSON) via the single "Back up workouts" row (sheet with Export / Import); import validates value ranges (§8.6) before the preview | Export → wipe → import restores the same workouts; a file from a newer schema shows "Update the app to import this file"; fuzz cases `repeat: 0`, `repeat: 100000`, negative seconds, 10 000 intervals are rejected with "This file has values the app can't use" and nothing is replaced | 1.0 |
 | F23 | **Haptic on phase change** while the app is visible; follows the core Haptics switch (no app switch, DECISIONS-round1 / UX-04) | `Haptics.tick()` at each boundary and `Haptics.success()` at workout end when foregrounded and core Haptics is on; never in background | 1.0 |
 
@@ -348,7 +348,7 @@ tests for its own ACs (DECISIONS-round1 #6); INT-13 only reviews wording and tak
 | INT-1 | Repo from template, `new-app`, `serenity.yaml`, size budget measured | CI green; test-build APK installs |
 | INT-2 | Domain: models, `WorkoutCompiler` (Tabata/EMOM/AMRAP/custom), `CuePlanner` | 100% domain coverage; compiler rules F6 tested |
 | INT-3 | `WorkoutSession` use case on fakes: clock + scheduler + `FakeAudibleSession` + snapshot/restore; Run VM | VM tests running→paused→resumed→finished; restore test F17 via `relaunch()`; 20-minute FakeClock run: cue offsets and displayed boundaries agree within 1 ms |
-| INT-4 | Run screen UI (F5, F7, F19, F21) + Summary | Goldens ×8 + tablet; a11y suite; live-region test |
+| INT-4 | Run screen UI (F5, F7, F19, F21) + Summary | Goldens ×8 + tablet; a11y suite; live-region tests for voice off (F21 tests 2–3) |
 | INT-5a | Home + quick cards + last-used card + default Tabata on first launch (F15, D01) | Integration test: cold start → Start in 1 tap → cues on fake |
 | INT-5b | One generic `WorkoutFormViewModel` + Tabata form (F1) | Form tests incl. invalid input and live total 4:00 |
 | INT-5c | EMOM + AMRAP forms on the same VM (F2, F3) | Form + AMRAP "+1 round" tests |
@@ -357,7 +357,7 @@ tests for its own ACs (DECISIONS-round1 #6); INT-13 only reviews wording and tak
 | INT-8 | Settings (6 app rows): cue volume + test, countdown beeps, keep screen on; phase haptics on core Haptics (F8, F9, F16, F23) | Widget + integration tests |
 | — | **MVP done**: test build to maintainer | |
 | INT-9 | Custom builder with `ReorderList` and repeat block (F4), duplicate/reorder (F14) | Builder integration test compiles expected segments |
-| INT-10 | Voice cues with `SpeechRenderer` incl. render-before-start and no-voice-for-locale (F12), halfway/last-round (F13) | Fake-renderer tests (1 s delay, `noVoiceForLocale`); *device* check in en/pt/es |
+| INT-10 | Voice cues with `SpeechRenderer` incl. render-before-start and no-voice-for-locale (F12), halfway/last-round (F13) | Fake-renderer tests (1 s delay, `noVoiceForLocale`); F21 test 1 (voice on → phase label has no live region) and test 2 with `noEngine` (UX-62); *device* check in en/pt/es |
 | INT-11 | Interruptions (F18), mix/duck option (F11) | Fake interruption tests |
 | INT-12a | Landscape/big display (F20) | Goldens landscape phone and tablet |
 | INT-12b | Export/import with value-range validation (F22, §8.6) | Round-trip test; semantic fuzz cases rejected |

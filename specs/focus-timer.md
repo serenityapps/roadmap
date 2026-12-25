@@ -126,7 +126,7 @@ lib/
                                           manual stop (max 16 segments / 8 h)
   domain/stats/      focus_stats.dart     thin mapping of sessions to serenity_time DailySeries/SeriesStats/PeriodWindow
                                           (by day, by label); no own day or week math
-  domain/use_cases/  focus_session.dart   SegmentClock + alert scheduling + session logging; held by AppDependencies,
+  domain/use_cases/  focus_run.dart       SegmentClock + alert scheduling + session logging; held by AppDependencies,
                                           streams out, VMs observe (was ui/timer/timer_controller.dart)
   data/repositories/ session_repository.dart, label_repository.dart (serenity_db),
                      settings_repository.dart, timer_snapshot_repository.dart (PrefKey; snapshot device-local)
@@ -134,7 +134,8 @@ lib/
   ui/timer/ ui/labels/ ui/stats/ ui/history/ ui/settings/
 ```
 
-- **FocusSession** owns one `SegmentClock` (PLT-32) built from `CyclePlanner`. On start/resume: schedule one
+- **FocusRun** (use case in `focus_run.dart`; renamed from `FocusSession` so it no longer shares a name with the
+  logged-record model `domain/models/focus_session.dart`, SE-61 note) owns one `SegmentClock` (PLT-32) built from `CyclePlanner`. On start/resume: schedule one
   notification per boundary via `Notifier.scheduleAt(..., timing: DeliveryTiming.exact)` (ids `1000 + index`), post
   the ongoing chronometer notification (Android) for the current segment with `timeoutAfter` = remaining ms. On
   pause/stop: `cancel` those ids. On each boundary while alive: log the session (if focus), play chime if foreground,
@@ -237,7 +238,7 @@ tests for its own ACs (DECISIONS-round1 #6); FOC-12 only reviews wording and tak
 | --- | --- | --- |
 | FOC-1 | Repo from template; `serenity.yaml`; size budget measured | CI green; test-build APK |
 | FOC-2 | Domain: `CycleConfig`, `CyclePlanner`, `FocusStats` mapping onto `serenity_time` days (week start per region) | 100% domain coverage incl. DST/tz fixtures and the six week-start locales of F11 |
-| FOC-3 | `FocusSession` use case on fakes: SegmentClock, alert scheduling, UUID timeline ids, idempotent logging, restore (F2–F4, F9, F10) | Use-case tests incl. `relaunch()` across 2 boundaries and log-at-boundary-then-restore = one row |
+| FOC-3 | `FocusRun` use case on fakes: SegmentClock, alert scheduling, UUID timeline ids, idempotent logging, restore (F2–F4, F9, F10) | Use-case tests incl. `relaunch()` across 2 boundaries and log-at-boundary-then-restore = one row |
 | FOC-4 | Timer screen (F1, F2 incl. tap-readout picker, F6, F17) + first-Start notification permission flow | Goldens (incl. 2× text pt for the phase control fallback); a11y; integration test cold start → Start in 1 tap |
 | FOC-5 | Notifications: 4+1 channels, exact boundary alerts, Android chronometer with `timeoutAfter`, iOS levels (F4, F5, F15) | Integration test on `FakeNotifier`; *device* killed-app test logged (no stale chronometer) |
 | FOC-6 | Labels: picker sheet + create (F8 MVP); DB schema v1 + harness fixture | Restart persistence test |
