@@ -13,7 +13,9 @@ No permissions at all, no ads, no pop-ups.
 
 - Repo: `level` · App id: `org.serenityapps.level`
 - Launcher name: en "Level", pt "Nível", es "Nivel"
-- Store name (≤30): en "Level & Ruler – No Ads" · pt "Nível e Régua – Sem Anúncios" · es "Nivel y Regla – Sin Anuncios"
+- Store name (≤30): en "Level & Ruler: Bubble, Slope" · pt "Nível e Régua" · es "Nivel y Regla" (critic CR-11: no
+  promotional words in titles, PLATFORM §7.6)
+- Stores: Google Play only for now (PLATFORM §7.12: iOS Measure has a level); iOS code keeps compiling
 - `serenity.yaml`: `network: false`, `permissions: {android: [], ios: []}`, `capabilities: [sensors, text]`,
   `haptics: true`, `locales: [en, pt, es]`
 
@@ -184,7 +186,7 @@ None app-direct. `serenity_sensors` is native on both platforms (no plugin; PLAT
 
 `ScreenMetricsService` over MethodChannel `org.serenityapps.level/screen` (Android only, ~25 lines Kotlin):
 returns `DisplayMetrics.xdpi`/`ydpi` from the current display (a thin channel; the plausibility rule below is Dart
-in `ruler_math` and unit-tested; the channel itself is a logged device check, SE X6). Used as the default ruler
+in `ruler_math` and unit-tested; the channel itself is maintainer protocol row LVL-P2, SE X6). Used as the default ruler
 scale only when both are within 120–800 dpi and within 15% of each other; otherwise the nominal value is used and the "Not calibrated" status
 shows. iOS has no public physical-density API, so iOS always starts "Not calibrated" (status line, no nag). Single
 user, so it stays in the app.
@@ -203,16 +205,17 @@ other keys are backed up.
 ### 8.7 Testing seams
 
 All math pure Dart with table tests (unit conversions, calibration, hysteresis, fractions "3 3/8", carry at 16/16).
-Fake orientation fixtures recorded from the reference phone. Painters covered by goldens (fixed tilt, fixed
-handles). A manual release check in `docs/perf.md`: level against a known-level surface, ruler against a real card.
+Fake orientation fixtures are synthetic (computed gravity vectors), replaced by recorded ones if the maintainer
+records some. Painters covered by goldens (fixed tilt, fixed handles). Level against a known-level surface and ruler
+against a real card are maintainer protocol rows (§10, critic CR-02).
 
 ## 9. Risks and unknowns
 
 - **"Three apps in a trench coat"** (critic lens): kept honest by one shell, no per-tool settings beyond unit and
   calibration, and the level as the home tool. If the critic still objects, cut the protractor to 1.1 (Q2).
 - **Ruler accuracy on iOS** depends on user calibration; stated plainly.
-- **Apple 4.2 / built-in Level:** the iOS Measure app has a level; the listing leads with slope units, calibration,
-  ruler and protractor.
+- **Apple 4.2 / built-in Level:** avoided for now; level ships on Google Play only (PLATFORM §7.12, critic CR-03).
+  If the maintainer later asks for iOS, the listing leads with slope units, calibration, ruler and protractor.
 - **Backup of calibration** to another device: prevented by `KeyValueStore.deviceLocal` (§8.6, PLT-20).
 - **Camera bump**: lying flat on the back, most phones rock; Help says to calibrate in place or use the edge.
 
@@ -228,17 +231,25 @@ references stay stable.
 | LVL-1 | `tilt_math`, `slope_units`, `two_step_calibration`, `window_mean` (by timestamp) | 100% unit tests incl. hysteresis, edge flips, irregular sample spacing | LVL-0 |
 | LVL-2 | `LevelViewModel` (with `Clock`) on fake source (F1, F3, F11, F12) + `ToolStateRepository` | VM 100%; `relaunch` restore test | PLT-17, LVL-1 |
 | LVL-3 | Folded into LVL-4 (no-code adoption of the kit `SerenityNavigationBar`) | — | — |
-| LVL-4 | Shell with three tabs on `SerenityNavigationBar` + `OrientationLock`; level screen: bubble vial + edge view + `BigReadout` | goldens ×8 + tablet; F1/F3 ACs; orientation-lock widget test | LVL-2, PLT-19 (W2) |
+| LVL-4 | Shell with three tabs on `SerenityNavigationBar` + `OrientationLock`; level screen: bubble vial + edge view + `BigReadout` | goldens ×4 + tablet; F1/F3 ACs; orientation-lock widget test | LVL-2, PLT-19 (W2) |
 | LVL-5 | Calibration flow (F4) with Undo on reset; `CalibrationRepository` on `PrefKey(store: PrefStore.deviceLocal)` | F4 AC; goldens of both steps; restore test: calibration back to defaults, settings kept | LVL-4, PLT-20 |
 | LVL-6 | Units (F2), Set zero (F5), Hold with `FreezeToggle` (F6), copy (F10) | ACs | LVL-4 |
 | LVL-7 | Ruler: math, painter, handles, nudge, adjustable semantics (F7) | F7 AC; goldens; semantics test | LVL-4 |
-| LVL-8 | Ruler card calibration + Android `ScreenMetricsService` (F8); `RulerScaleRepository` on `PrefKey(store: PrefStore.deviceLocal)` | F8 AC with fake metrics; restore test for the scale; device check logged | LVL-7, PLT-20 |
+| LVL-8 | Ruler card calibration + Android `ScreenMetricsService` (F8); `RulerScaleRepository` on `PrefKey(store: PrefStore.deviceLocal)` | F8 AC with fake metrics; restore test for the scale; real-phone scale is protocol row LVL-P2 | LVL-7, PLT-20 |
 | LVL-9 | Protractor with adjustable arm semantics (F9) | F9 AC; goldens | LVL-4 |
 | LVL-10 | Settings (F13), screen reader guidance (F15), supporter idle hook (F14), Help, inline tip | ACs | PLT-13, LVL-6 |
 | LVL-11 | Dropped: keys are on `deviceLocal` from LVL-5/LVL-8, restore tests moved there | — | — |
 | LVL-12 | Screenshots per locale + pseudo-locale run (AC tests already live in each item) | green on emulator | PLT-16 |
-| LVL-13 | Icon, store listing en/pt/es, store answers, privacy manifest, perf and accuracy checks (iOS check needs the iOS native path) | `serenity_tool store` green | PLT-16, PLT-18 |
+| LVL-13 | Icon, store listing en/pt/es, store answers, privacy manifest, `docs/device-protocol.md` (rows below) | `serenity_tool store` green (length and title lint) | PLT-16f, PLT-18 |
 | LVL-14 | 1.0.0 RC: DELIGHT checklist, size budget, CHANGELOG, test build | `test-build` APK at 1.0.0 | all |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the `test-build` APK whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| LVL-P1 | Level accuracy | Calibrate on a table (F4), rotate the phone 180° on the same spot: reading within ±0.2°; note in `docs/perf.md` | 5 |
+| LVL-P2 | Ruler scale | Calibrate with a bank card (F8), then measure the card's short side: 53.98 mm ±0.5 mm | 5 |
+| LVL-P3 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 

@@ -14,6 +14,7 @@ presets free; the microphone signal is analysed on the phone and never recorded 
 - Repo: `tuner` · app id `org.serenityapps.tuner`
 - Display name: en **Tuner** · pt **Afinador** · es **Afinador**
 - Store title (≤30): en "Tuner: Guitar, Bass, Ukulele" · pt "Afinador: Violão, Guitarra" · es "Afinador: Guitarra, Ukelele"
+- Stores: Google Play, then the App Store as the 4th iOS submission (PLATFORM §7.12: no built-in tuner)
 
 ## 2. Who it's for and the job
 
@@ -40,7 +41,8 @@ free, chromatic mode, A4 calibration and reference tones free, no account, no ad
 
 ACs are checkable with `FakeMicInput` (feeds synthetic or fixture PCM, records `start`/`stop`),
 `FakeAudioEngineFactory`, `FakeClock` and an `InlineStreamWorker` injected through `AppDependencies`
-(DECISIONS-round1 #7), unless marked *device*.
+(DECISIONS-round1 #7), unless marked *device*: a *device* row is a maintainer protocol row (§10), never a
+done-when (critic CR-02).
 
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
@@ -198,10 +200,10 @@ tolerance 1/3/5; sensitivity low/normal/high; custom tunings ≤20, name ≤40 c
 
 | # | Risk | Mitigation |
 | --- | --- | --- |
-| R1 | Phone microphones roll off below ~100 Hz: bass low strings arrive mostly as harmonics → octave errors | MPM + octave-jump guard + attenuated-fundamental fixtures; *device* check with a real bass on the reference phone (log in `docs/perf.md`); string mode helps by matching within ±300 cents of the expected string |
-| R2 | Android audio pre-processing (noise suppression) on some devices even with `unprocessed` unsupported | `MicConfig.measurement` falls back to `VOICE_RECOGNITION` (AGC/NS off by CDD; PLATFORM §2.3 round 2) and `MicSession.source` reports it; device check |
+| R1 | Phone microphones roll off below ~100 Hz: bass low strings arrive mostly as harmonics → octave errors | MPM + octave-jump guard + attenuated-fundamental fixtures; real bass on a phone is protocol row TUN-P1 (log in `docs/perf.md`); string mode helps by matching within ±300 cents of the expected string |
+| R2 | Android audio pre-processing (noise suppression) on some devices even with `unprocessed` unsupported | `MicConfig.measurement` falls back to `VOICE_RECOGNITION` (AGC/NS off by CDD; PLATFORM §2.3 round 2) and `MicSession.source` reports it; protocol row TUN-P1 |
 | R3 | Isolate messaging overhead at ~47 windows/s | `StreamWorker` transfers `TransferableTypedData` and drops windows while busy; measure in profile mode; reduce hop to 2048 if needed (≈23 readings/s still fine) |
-| R4 | Pitch detection CPU on low-end phones | FFT size 8192 (zero-padded); budget ≤5 ms per window measured on the reference phone |
+| R4 | Pitch detection CPU on low-end phones | FFT size 8192 (zero-padded); budget ≤5 ms per window measured on the emulator per release; a cheap phone is protocol row TUN-P2 |
 | R5 | Announcements are spoken only by a running screen reader | By design: the mode targets screen-reader users; haptics + big text for everyone; tested with TalkBack/VoiceOver |
 | R6 | Licence of fixture recordings | CC0 only, logged in `assets/ASSETS.yaml` with sha256 and checked by `serenity_tool assets`; synthetic fixtures carry most of the test weight |
 
@@ -220,14 +222,23 @@ tests for its own ACs (DECISIONS-round1 #6); TUN-11 only reviews wording and tak
 | TUN-2 | Domain music: notes, names (letters/solfège, ♯/♭), cents, presets, string matcher (F5–F7, F9 logic) | 100% coverage; every preset's notes checked against a table |
 | TUN-3 | Domain pitch: FFT, MPM, tracker, `PitchStep`, fixture generators (F1, F2, F4); CC0 fixtures in `assets/ASSETS.yaml` | Accuracy suite green (±1 / ±3 cents, octave cases); `serenity_tool assets` green |
 | TUN-4 | `StreamWorker` wiring + `TunerViewModel` on FakeMicInput/`InlineStreamWorker`/FakeClock, lifecycle + battery pause (F13, F14) | VM tests incl. paused/resumed, 2-min idle |
-| TUN-5 | Tuner screen with permission states, app-local cents meter, string buttons, A4 badge (F3, F16) | Goldens for every state ×8 + tablet; a11y (no live region); integration test with FakeMicInput |
+| TUN-5 | Tuner screen with permission states, app-local cents meter, string buttons, A4 badge (F3, F16) | Goldens for every state ×4 + tablet; a11y (no live region); integration test with FakeMicInput |
 | TUN-6 | Instrument picker (MVP presets) + Play reference button, long-press shortcut and custom action (F6 MVP, F8) | Test: mic stopped during tone and restarted 150 ms after |
 | TUN-7 | Settings (A4, note names, sensitivity, keep screen on) | Widget tests |
-| — | **MVP done**: test build to maintainer; *device* accuracy check with guitar and bass logged | |
+| — | **MVP done**: test build to maintainer (guitar and bass accuracy: protocol row TUN-P1) | |
 | TUN-8 | Remaining presets, tolerance (F6 1.0, F11) | Tests |
 | TUN-9 | Eyes-free mode on the `BigReadout` announce standard (F10) | Rate-limit (2 s) and band tests; TalkBack/VoiceOver manual check in `docs/a11y.md` |
 | TUN-10 | Custom tunings (Stepper editor) + export/import with value-range validation (F12, F15) | Round-trip test; semantic fuzz cases refused |
-| TUN-11 | Store listing, screenshots, `store-answers.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0 |
+| TUN-11 | Store listing, screenshots, `store-answers.md`, `docs/device-protocol.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0 |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| TUN-P1 | Accuracy with real instruments | Tune a guitar (and a bass, if at hand) with ours, check with another tuner: within ±3 cents, right octave on the low strings | 10 |
+| TUN-P2 | Cheap phone (optional) | Needle stays smooth; phone not warm after 5 min | 5 |
+| TUN-P3 | Eyes-free mode with TalkBack (F10) | Turn on TalkBack, tune one string by ear from the announcements | 5 |
+| TUN-P4 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 

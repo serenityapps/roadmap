@@ -17,6 +17,7 @@ the phone until you delete them, so you can add pages or re-export later.
 | Launcher name | en "Scanner" · pt "Scanner" · es "Escáner" |
 | Store title (≤30) | en "Document Scanner to PDF" · pt "Scanner de Documentos PDF" (25) · es "Escáner de Documentos PDF" (25) |
 | Short description | en "Scan paper to PDF with edge detection and clean filters. On device. No ads, no tracking." |
+| Stores | Google Play only for now (PLATFORM §7.12: Notes and Files scan to PDF on iPhone); iOS code keeps compiling. Owns "photos to PDF" in store text (pdf-tools doesn't lead with it, critic CR-18) |
 
 ## 2. Who it's for and the job
 
@@ -53,12 +54,12 @@ share sheet, no OCR; [Gadget Hacks](https://android.gadgethacks.com/how-to/fairs
 
 ## 4. Feature list v1.0
 
-ACs run with `FakeCameraSession` feeding fixture frames and captures (photos of documents on varied backgrounds,
-committed; shot by us or synthetic renders), plus the real detector in pure-Dart tests.
+ACs (a *device* row is a maintainer protocol row in §10, never a done-when; critic CR-02) run with `FakeCameraSession` feeding fixture frames and captures (photos of documents on varied backgrounds,
+committed; synthetic renders plus CC0 photos from named sources logged in `ASSETS.yaml` for 1.0, critic CR-19; a `needs-vitor` issue asks the maintainer for 10 real phone photos as an optional later set), plus the real detector in pure-Dart tests.
 
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
-| F1 | Live edge detection | On the 40-image fixture set (light page on dark desk, white on white, wood, patterned cloth, angled, partial page, glare), the detector returns a quad whose corners are within 3% of the image diagonal of the hand-labelled truth on ≥85% of images, and "no document" on the 5 no-document images; on the reference Android phone the overlay updates ≥8 times per second with the preview at 30 fps (*device*, logged) | MVP |
+| F1 | Live edge detection | On the 40-image fixture set (light page on dark desk, white on white, wood, patterned cloth, angled, partial page, glare), the detector returns a quad whose corners are within 3% of the image diagonal of the hand-labelled truth on ≥85% of images, and "no document" on the 5 no-document images; on an Android phone the overlay updates ≥8 times per second with the preview at 30 fps (*device*: protocol row DS-P1, never a done-when) | MVP |
 | F2 | Capture | On-screen shutter button (≥64 dp) captures full resolution; the page appears in the session strip within 1 s with a spinner until processed. (Volume-key shutter moved to Later: `CameraSession` has no key API, SE-110) | MVP |
 | F3 | Auto-crop and review | After capture, the quad is refined on the full image; if confidence ≥ threshold the page is accepted straight away (crop editable later from the strip); otherwise the crop screen opens | MVP |
 | F4 | Crop editor | App-local `QuadEditor` (built from kit `DraggableHandle` + `NudgePad`, ARC-19): four draggable corners with a magnifier loupe while dragging, nudge pad for the selected corner (tap alternative), "Detect again", "Use whole photo", rotate 90°; the straightened preview updates on release | MVP |
@@ -260,9 +261,11 @@ PDF per scan (1.0) — see Q2.
 ## 9. Risks and unknowns
 
 1. **Detector quality and speed in pure Dart** (biggest risk). Spike DS-0 first: build steps 1–5, run on the
-   fixture set and on the reference phone (AOT). Bar: F1 accuracy and ≤40 ms per frame at 320 px. If missed:
+   fixture set (synthetic renders + CC0 photos, CR-19) on the host and in an AOT build on the emulator; a real phone
+   is protocol row DS-P1 (critic CR-02). Bar: F1 accuracy and ≤40 ms per frame at 320 px. If missed:
    (a) lower live rate and detect only on capture, (b) OpenCV fallback with ADR and size budget change.
-2. **Perspective + filter time on 12 MP captures** in Dart: target ≤1.5 s per page on the reference phone with the
+2. **Perspective + filter time on 12 MP captures** in Dart: target ≤1.5 s per page (emulator AOT measured per release;
+   a phone in protocol row DS-P1) with the
    ≤3,000 px cap; processing runs in the background while the user keeps scanning (queue in `JobRunner`).
 3. **Memory:** keep only one full-res decode in memory at a time; thumbnails from processed files.
 4. **Camera API gaps:** `camera` + CameraX capture resolution and focus behaviour vary. Volume-key shutter is
@@ -284,7 +287,7 @@ repo is created when DS-1 starts (ARC-23).
 
 | Id | Item | Done when |
 | --- | --- | --- |
-| DS-0 | Spike: Dart edge detector steps 1–5 + fixture set (40 labelled images) + device timing | ADR `0002-edge-detection.md`: accuracy table, ms/frame; go/no-go for Dart |
+| DS-0 | Spike: Dart edge detector steps 1–5 + fixture set (40 labelled images: synthetic renders + CC0 photos from named sources, `ASSETS.yaml`; `needs-vitor` issue for 10 optional real photos, CR-19) + emulator AOT timing | ADR `0002-edge-detection.md`: accuracy table, ms/frame on the emulator; go/no-go for Dart with conservative live rate until DS-P1 |
 | DS-K1 | (= PLATFORM PLT-53) kit: `ImagePrimitives`, `perspective` contract, `filter` kinds (Enhanced, Grayscale, B/W); no `QuadEditor` | golden-image tests; 100% coverage |
 | DS-K2 | (= PLATFORM PLT-24, lands before qr) kit `serenity_camera`: `FrameGeometry`, analysis size option, orientation on capture | tests on fakes; camera demo in catalog |
 | DS-1 | App from template, `serenity.yaml` (camera, photos add maxSdk 28, incoming `image/*`, `haptics: true`) | green CI; permission diff |
@@ -293,15 +296,24 @@ repo is created when DS-1 starts (ARC-23).
 | DS-2c | `QuadTracker` (EMA, jump rejection, stability on `Clock`) + `EdgeStep` for kit `StreamWorker` | tracker table tests on `FakeClock`; drop-policy test |
 | DS-3 | ScanStore (atomic manifest, migrator, `deletedAt`) + ScanRepository (library, soft delete/restore, 30-day purge, missing-image grouping) | migration harness fixture v1; purge test on `FakeClock` |
 | DS-4 | Camera screen: Start scanning card, preview, live overlay via `StreamWorker`, shutter, torch, permission states (F1, F2, F12, F13) | F1 (UI part)/F2/F12/F13 AC tests incl. "no dialog before Start scanning"; integration test with fake frames |
-| DS-5 | Capture refine + app-local `QuadEditor` + crop editor (F3, F4) | F3/F4 AC tests; `QuadEditor` goldens ×8 + RTL; nudge-only crop test (no drag) |
+| DS-5 | Capture refine + app-local `QuadEditor` + crop editor (F3, F4) | F3/F4 AC tests; `QuadEditor` goldens ×4 + RTL; nudge-only crop test (no drag) |
 | DS-6 | Processing pipeline + filters + page view (F5, F6) | F5/F6 AC tests; fixture outputs compared to goldens |
 | DS-7 | Session view: strip, reorder/delete/undo, retake (F7) + library, Recently deleted, "Not on this phone" + backup tip (F11, F19) | F7/F11/F19 AC tests; `relaunch()` restore test |
 | DS-8 | Export PDF/JPEG on kit `imagesToPdf` incl. save-all-to-folder + import from photos/share (F8–F10) | F8–F10 AC tests; page count/order round-trip; EXIF absent in JPEG exports |
-| DS-9 | MVP polish: a11y pass (overlay badge announced at most every 2 s), supporter slot (`isIdle`), native review of pt/es wording, store listing, pseudo-locale screenshots | DELIGHT pass; `test-build` APK |
+| DS-9 | MVP polish: a11y pass (overlay badge announced at most every 2 s), supporter slot (`isIdle`), pt/es wording machine-checked (pt review is protocol row DS-P3), store listing, pseudo-locale screenshots | DELIGHT pass; `test-build` APK |
 | DS-10a | Target size (F14) | F14 AC tests incl. "impossible" message |
 | DS-10b | Auto-capture (F15) | F15 AC tests; off by default verified |
 | DS-10c | Naming, storage awareness, keep originals incl. the delete-originals prompt (F16–F18) | F16–F18 AC tests |
-| DS-11 | 1.0 release PR | checklists, perf numbers (ms/frame, s/page), store answers |
+| DS-11 | 1.0 release PR | checklists, emulator perf numbers (ms/frame, s/page), store answers, `docs/device-protocol.md` |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| DS-P1 | Real scans | Scan 5 papers (a receipt, a crumpled page, white paper on a white desk, dim light, a two-page letter): edges found or easy to fix, each page ready in ~2 s, PDF opens elsewhere | 10 |
+| DS-P2 | Real photos for the fixture set (optional, `needs-vitor` issue) | Upload 10 phone photos of documents (no personal data) to the issue | 10 |
+| DS-P3 | pt wording (optional) | Read the pt screens and store text | 10 |
+| DS-P4 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 

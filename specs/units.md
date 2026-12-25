@@ -16,7 +16,10 @@ ANTI-FEATURES gate, and the template's proving ground.
 
 - Repo: `units` · App id: `org.serenityapps.units`
 - Launcher name: en "Units", pt "Unidades", es "Unidades"
-- Store name (≤30): en "Unit Converter – No Ads" · pt "Conversor de Unidades" · es "Conversor de Unidades"
+- Store name (≤30): en "Unit Converter" · pt "Conversor de Unidades" · es "Conversor de Unidades" (critic CR-11: no
+  promotional words in titles; "ad free" lives in the description's org block, PLATFORM §7.6)
+- Stores: Google Play only for now (PLATFORM §7.12: the iOS Calculator and Spotlight convert units); iOS code keeps
+  compiling
 - `serenity.yaml`: `network: false`, `permissions: {android: [], ios: []}`, `capabilities: [text]`, `haptics: true`, `locales: [en, pt, es]`
   (pt = Brazilian Portuguese, es = neutral Latin American Spanish, round-1 decision 6)
 
@@ -299,7 +302,7 @@ packages (in_app_purchase brings the Play Billing Library, pre-approved in ENGIN
 | Result/Command | every fallible call; no throws from catalog lookups | G6 (via kit) |
 | Strict l10n | `l10n.yaml` per ENGINEERING §10 (managed file), `@` descriptions on every key incl. 95 unit names and aliases, untranslated keys fail CI | G12 |
 | Coverage | domain/data/VMs 100%, app ≥95%, l10n excluded | G10 |
-| Goldens | converter (normal, invalid, mixed line, chips, support card), picker, search, all units, settings × 8 variants + tablet; RTL golden of the converter via pseudo-RTL (D33) | G15, B11 |
+| Goldens | converter (normal, invalid, mixed line, chips, support card), picker, search, all units, settings × 4 variants (light, dark, light at 2× text, high-contrast dark; critic CR-10) + one tablet image of the converter; RTL golden of the converter via pseudo-RTL (D33) | G15, B11 |
 | Integration tests | one per AC in `docs/PRODUCT.md` (F1–F17), Android emulator, each written in the UNT item that implements the AC; UNT-17 adds screenshots per locale for `store/screenshots/` and the pseudo-locale run | G17, B12 |
 | Size budget | `size_budget_kb.apk_arm64` = first measured release arm64 APK + 10% (set in UNT-12); estimate 8–9 MB **(measure)** | G18, B13 |
 | Release permissions = `serenity.yaml` | aapt2 diff in `build-android.yml` | G20 |
@@ -308,7 +311,7 @@ packages (in_app_purchase brings the Play Billing Library, pre-approved in ENGIN
 | CHANGELOG | Keep a Changelog, `[Unreleased]` line per feat/fix | G25 |
 | ADRs | 0001 record decisions; 0002 sealed UnitConverter with reciprocal; 0003 raw-text state persistence; 0004 no export (D24, Q5's answer) | G23 |
 | AGENTS.md | managed shared part + units section; CLAUDE.md = `@AGENTS.md` | G24 |
-| Cold start ≤1.0 s, frames | measured per release in `docs/perf.md`; search uses a precomputed folded index (built once per locale, ~100 entries) | D06, D09 |
+| Cold start ≤1.0 s, frames | maintainer protocol row (below), logged in `docs/perf.md`; emulator cold start logged per release as a trend; search uses a precomputed folded index (built once per locale, ~100 entries) | D06, D09 |
 | Pseudo-locale | en-XA/ar-XB run in integration test, +40% text no clip | D33 |
 
 ### 8.9 Platform-specific code
@@ -329,11 +332,13 @@ width ≥ 600 dp and height < 480 dp (keyboard + result both visible). No two-pa
   that was treated as grouping. Table-tested.
 - **Catalog factors** for new categories: one wrong constant ships a wrong answer. Each factor cites a definition
   and is tested against an independent known value (e.g. 1 atm = 14.6959488 psi).
-- **Store review 4.2 (minimum functionality)** for a simple converter on iOS: mitigated by search, favorites,
-  mixed results and 12 categories; the iOS Calculator already converts, so the listing must lead with the
+- **Store review 4.2 (minimum functionality)** for a simple converter on iOS: avoided for now by shipping on
+  Google Play only (PLATFORM §7.12, critic CR-03); if the maintainer later asks for iOS, the listing leads with the
   differences (§3).
-- **Kit dependency:** units 1.0 waits on PLT-1…PLT-16. The test APK the maintainer asked for ships earlier from
-  today's repos (PLT-3a, round-1 decision 9), so nothing waits on the kit for testing.
+- **Kit dependency:** units 1.0 waits only on the platform items it uses (PLATFORM §8 "Order of play", critic CR-06):
+  about 27 platform PRs, then the 21 UNT items, so roughly 48 PRs, or 7–10 nights at 5–7 merged PRs a night with no
+  failed nights. The test APK the maintainer asked for ships earlier from today's repos (PLT-3a, round-1 decision 9),
+  so nothing waits on the kit for testing.
 - **Supporter rules:** set by round-1 decision 3 (also a maintainer question); a different answer changes core
   only (§8.6).
 
@@ -347,13 +352,13 @@ ACs it implements; it's done when those are green in CI. The emulator workflow (
 | --- | --- | --- | --- |
 | UNT-1 | Move to kit deps (PLT-5 does the pubspec); Flutter 3.50.4 pin; `serenity.yaml`; managed files via sync; `intl` caret | `serenity_tool check` green; app builds | PLT-5 |
 | UNT-2 | Layout per §8.1: move engine to `domain/` + `data/catalog`, `UnitCatalogRepository` with `Result`, sealed `UnitConverter` (Affine only yet) | engine + repo 100%; old tests pass moved | PLT-8 |
-| UNT-3 | `ConverterViewModel` (with `Clock`) + `ConverterStateRepository` on `PrefKey` (F2); screen becomes a view; fakes in `testing/fakes` | screen has no parse/convert/format calls; VM 100%; F2 AC passes with `relaunch` | UNT-2, PLT-9, PLT-11, PLT-16c |
+| UNT-3 | `ConverterViewModel` (with `Clock`) + `ConverterStateRepository` on `PrefKey` (F2); screen becomes a view; fakes in `testing/fakes` | screen has no parse/convert/format calls; VM 100%; F2 AC passes with `relaunch` | UNT-2, PLT-9a, PLT-9c, PLT-9d, PLT-11, PLT-16c |
 | UNT-4 | Adopt `serenity_text` `LocaleNumberParser` (built in kit by PLT-10) in units (F3) with "Read as" hint; `UnitInputSplitter` (suffix → unit switch, "ignored" hint) | parser table test (≥40 cases, en/pt/es) green in kit; splitter table (km, kmh, oz ambiguity, none); bug "1,000"→1 fixed in units | PLT-10 |
 | UNT-5 | Strict l10n: managed `l10n.yaml`, `@` descriptions for every key, aliases keys, `app_en_US.arb` spellings | CI fails on a removed pt key (tested in a scratch commit) | UNT-1 |
 | UNT-6 | Catalog 1.0: new units + pressure, energy, power (Affine), each factor cited; names + aliases en/pt/es | catalog test: round-trip, known values, every id named | UNT-2, UNT-5 |
 | UNT-7 | Fuel economy with `Reciprocal` converter + zero handling | tests incl. 0 L/100 km error; ADR 0002 | UNT-6 |
 | UNT-8 | `SignificantFormatter` + `DigitPrecision` (`serenity_text`, PLT-10) + Precision setting (F11) + `UnitsSettingsRepository` with `precision_codec` | F11 AC | UNT-3, PLT-10 |
-| UNT-9 | New converter layout (§6.1): category sheet, Swap icon button, `BigReadout` + `CopyableValue` via core `ClipboardService` (F1, F4, F8), toast | goldens ×8 + tablet; F1/F4/F8 ACs | PLT-12 (W1 + BigReadout + SerenityChip), UNT-8 |
+| UNT-9 | New converter layout (§6.1): category sheet, Swap icon button, `BigReadout` + `CopyableValue` via core `ClipboardService` (F1, F4, F8), toast | goldens ×4 + tablet; F1/F4/F8 ACs | PLT-12 (W1 + BigReadout + SerenityChip), UNT-8 |
 | UNT-10 | `foldForSearch` (`serenity_text`, PLT-10) + `UnitSearch` + search UI on home and in picker (F5) | search tests in en/pt/es; F5 AC | UNT-6, UNT-9 |
 | UNT-11 | Favorites + recents repositories and chips row (`Wrap` + "More" sheet) (F6, F7) with Undo | F6/F7 ACs; `relaunch` test; 2× text golden of the row | UNT-9, PLT-11, PLT-12 |
 | UNT-12 | All units sheet (F9) + mixed results (F10) | F9/F10 ACs; carry test (11.96 in → 1 ft 0 in) | UNT-9 |
@@ -361,11 +366,23 @@ ACs it implements; it's done when those are green in CI. The emulator workflow (
 | UNT-14 | Settings via core shell (F14), Help with tips, inline tip (F17) | F14/F17 ACs; 7 rows | PLT-13, UNT-9 |
 | UNT-15 | Supporter wiring (F15): `isIdle` hook, `SupportPromptSlot` below the result | F15 AC with fake clock/store, incl. "ignored in one session = No thanks" | PLT-13 |
 | UNT-16 | Screen goldens for all screens and states; pseudo-locale + RTL golden (B11, D33) | goldens committed, CI compares | PLT-11, UNT-14 |
-| UNT-17 | Screenshots per locale + pseudo-locale run (B12; AC tests already live in each item) | `integration-test.yml` green on emulator; screenshots committed | PLT-16 |
-| UNT-18 | Icon (adaptive + monochrome, iOS light/dark/tinted) from SVG (B9) + localized app name check (B8) | icons in both builds; pt build label "Unidades" | PLT-14 |
-| UNT-19 | `PrivacyInfo.xcprivacy`, store listing `store/listing.yaml` en/pt/es (B14), `docs/store-answers.md` (B15), `docs/perf.md`, `docs/a11y.md` | `serenity_tool store` length checks green | PLT-16 |
-| UNT-20 | Size budget set from first measured APK (B13) + DELIGHT release checklist run (D01–D46, each ✅ or N/A + reason) | budget in `serenity.yaml`; checklist in the RC PR | PLT-16 |
+| UNT-17 | Screenshots per locale + pseudo-locale run (B12; AC tests already live in each item) | `integration-test.yml` green on emulator; screenshots committed | PLT-16c |
+| UNT-18 | Icon (adaptive + monochrome, iOS light/dark/tinted) from SVG (B9) + localized app name check (B8) | icons in both builds; pt build label "Unidades" | PLT-14a, PLT-14b |
+| UNT-19 | `PrivacyInfo.xcprivacy`, store listing `store/listing.yaml` en/pt/es (B14), `docs/store-answers.md` (B15), `docs/perf.md`, `docs/a11y.md` | `serenity_tool store` length and title checks green | PLT-16f |
+| UNT-20 | Size budget set from first measured APK (B13) + DELIGHT release checklist run (D01–D46, each ✅, N/A + reason, or "protocol" for device rows) + `docs/device-protocol.md` | budget in `serenity.yaml`; checklist in the RC PR | PLT-16a |
 | UNT-21 | 1.0.0 RC: CHANGELOG, version bump `1.0.0+1000000`, test build (B17); mark store-ready | `test-build` APK at 1.0.0 | all above |
+
+**Expected size (critic CR-06):** about 27 platform PRs (PLATFORM §8 "Order of play") + these 21 items ≈ 48 PRs to
+1.0. Store-ready excludes the maintainer protocol below.
+
+### Maintainer protocol (critic CR-02: not done-whens; run on the `test-build` APK whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| UNT-P1 | Cold start ≤1.0 s (D06) | Force-stop, open from the launcher 3 times, note the slowest in `docs/perf.md` (or `adb shell am start -W org.serenityapps.units/.MainActivity`, TotalTime) | 5 |
+| UNT-P2 | "Don't keep activities" run (D22) | Developer options → Don't keep activities on; type a value, switch apps, come back: value and units restored | 3 |
+| UNT-P3 | TalkBack pass on the converter (optional) | Swipe through; result announced once when it settles | 5 |
+| UNT-P4 | pt wording (optional) | Read the pt screens and store text; note anything odd in an issue | 10 |
 
 ### Backlog mapping (B1–B17)
 

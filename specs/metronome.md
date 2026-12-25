@@ -14,6 +14,7 @@ all free, offline and without an account.
 - Repo: `metronome` · app id `org.serenityapps.metronome`
 - Display name: en **Metronome** · pt **Metrônomo** · es **Metrónomo**
 - Store title (≤30): en "Metronome: Precise & Simple" · pt "Metrônomo: Preciso e Simples" · es "Metrónomo preciso y simple"
+- Stores: Google Play, then the App Store as the 3rd iOS submission (PLATFORM §7.12: no built-in metronome)
 
 ## 2. Who it's for and the job
 
@@ -38,13 +39,13 @@ free; works in airplane mode (D35); timing is sample-accurate by construction (F
 
 ACs checkable with `FakeAudioEngineFactory` (its engines record `playScheduled` engine times), `FakeAudibleSession`,
 `FakeClock` and an in-memory `DatabaseOpener` injected through `AppDependencies` (DECISIONS-round1 #7), unless marked
-*device*. "Relaunch" means `serenity_test` `relaunch()`; real process death is the manual "Don't keep activities"
-release-checklist row.
+*device*: a *device* row is a maintainer protocol row (§10), never a done-when (critic CR-02). "Relaunch" means
+`serenity_test` `relaunch()`; real process death is the "Don't keep activities" protocol row.
 
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
 | F1 | **Tempo 20–400 BPM**, integer; +/- (long-press repeats), ±5 buttons, direct entry, drag on the readout with tap alternatives; Italian tempo name shown (Largo … Prestissimo) | Entering 401 shows "Up to 400 BPM" next to the field and keeps 400; 72 shows "Adagio" | MVP |
-| F2 | **Drift-free timing**: click *n* is scheduled at `anchor + round(n × 60 000 000 / bpm)` µs on the engine clock (`playScheduled`), never by adding intervals | Unit test: at 137 BPM, click 10 000 is at exactly `round(10000×60e6/137)` µs from anchor; *device*: 10-minute recording on the reference phone shows mean interval error < 0.01% and no cumulative drift (method in `docs/perf.md`) | MVP |
+| F2 | **Drift-free timing**: click *n* is scheduled at `anchor + round(n × 60 000 000 / bpm)` µs on the engine clock (`playScheduled`), never by adding intervals | Unit test: at 137 BPM, click 10 000 is at exactly `round(10000×60e6/137)` µs from anchor; *device* (protocol row MET-P2): a 10-minute recording on a phone shows mean interval error < 0.01% and no cumulative drift (method in `docs/perf.md`) | MVP |
 | F3 | **Tempo change while playing** takes effect on the next beat without a gap or double click | Change 120→90 between beats 4 and 5: beat 5 at the old-tempo time, beat 6 at +666 667 µs after it | MVP |
 | F4 | **Time signature**: beats per bar 1–16, beat unit 2/4/8/16; presets 2/4, 3/4, 4/4, 6/8, 7/8, 12/8 with sensible accents (6/8 → beats 1 and 4) | Selecting 6/8 sets accent pattern A n n a n n | MVP |
 | F5 | **Accents per beat**: tap a beat dot to cycle Accent → Normal → Soft → Mute (also via a per-beat menu for screen readers). States differ by shape, not size or colour alone (D30): accent = large filled dot with a bar above, normal = filled dot, soft = small filled dot, mute = hollow ring | Pattern A n m n schedules accent sound on beat 1, nothing on beat 3; semantics of dot 3 read "Beat 3 of 4, muted"; goldens in high contrast and greyscale tell the four states apart | MVP |
@@ -54,7 +55,7 @@ release-checklist row.
 | F9 | **Beat indicator**: dots for each beat (F5 shapes), current beat shown by a ring outline plus scale (not colour alone), synced to sound using the engine clock plus `outputLatency` | Widget test: with FakeAudioEngine engine time at beat 3 + latency, dot 3 has the current-beat ring | MVP |
 | F10 | **Screen flash** option (off by default): flashes only on bar downbeats, at most 3 flashes per second (WCAG 2.3.1), never with Reduce Motion | At 240 BPM 4/4 flash rate is 1/s; at 400 BPM 1/1 the flash is suppressed (6.7/s) and the setting shows why | 1.0 |
 | F11 | **Vibrate on each beat** option (foreground only, labelled "approximate"); a feature that *is* vibration, so it keeps its own row beside core Haptics (UX-04) | `Haptics.tick()` called per beat while visible and the option is on; never in background | 1.0 |
-| F12 | **Background and lock screen**: keeps playing with the screen off; lock screen shows "120 BPM · 4/4" with Play/Pause (and Next/Previous song when a setlist is active) | Integration test asserts `FakeAudibleSession.start` with that info, `keepAlive: true` and controls {play, pause} (+ {next, previous} with a setlist); *device* 60 min locked run | MVP |
+| F12 | **Background and lock screen**: keeps playing with the screen off; lock screen shows "120 BPM · 4/4" with Play/Pause (and Next/Previous song when a setlist is active) | Integration test asserts `FakeAudibleSession.start` with that info, `keepAlive: true` and controls {play, pause} (+ {next, previous} with a setlist); *device* 60 min locked run (protocol row MET-P1) | MVP |
 | F13 | **Keep screen on while playing** (default on) | `AudibleSession` holds `ScreenAwake` only while playing | MVP |
 | F14 | **Interruptions**: a call or another app taking audio stops the metronome; headphone unplug stops it (it's music playback) | `FakeAudibleSession` emits `interrupted` or `becomingNoisy` → stopped, readout unchanged | MVP |
 | F15 | **Count-in**: optional one bar of voice or clicks before the first beat | With count-in on, the first accented beat is one bar after Play | 1.0 |
@@ -203,7 +204,7 @@ whole.
 
 | # | Risk | Mitigation |
 | --- | --- | --- |
-| R1 | Real-world latency and jitter on cheap Android phones (output path, Bluetooth adds ~100–250 ms delay but not drift) | Sample-accurate scheduling removes jitter from our side; measure on the reference phone in PLT-30 and per release; Bluetooth delay noted in Help (visual offset later) |
+| R1 | Real-world latency and jitter on cheap Android phones (output path, Bluetooth adds ~100–250 ms delay but not drift) | Sample-accurate scheduling removes jitter from our side; emulator baseline in PLT-30, real phone in protocol row MET-P2; Bluetooth delay noted in Help (visual offset later) |
 | R2 | **SoLoud's active-voice limit (default 16)**: scheduled-but-not-started voices count, so a 2 s look-ahead at 400 BPM sixteenths (≈53 pending) would make the engine stop the oldest voices | `CueScheduler` caps pending voices (`maxPending`, default 24) and `AudioEngine.init` raises `setMaxActiveVoiceCount` to 64; unit test at 400 BPM × 4 checks the cap (limit read in flutter_soloud 5.6.1 `play` docs) |
 | R3 | iOS background audio review | It is a music tool whose purpose is audible playback while locked; standard use of the `audio` mode |
 | R4 | TTS numbers have long attacks; voice count may sound late | Trim leading silence in `SpeechRenderer`; cap at 180 BPM; clicks remain the default |
@@ -226,14 +227,23 @@ tests for its own ACs (DECISIONS-round1 #6); MET-11 only reviews wording and tak
 | MET-3 | `ClickSession` use case on fakes: scheduling window, cap, stop cancels pending, `AudibleSession` keepAlive | Use-case tests incl. 400 BPM × 4 cap |
 | MET-4a | Main screen: readout, stepper, tap tempo, Play, beat indicator (F1, F8, F9) | Goldens; a11y; integration test cold start → Play in 1 tap |
 | MET-4b | Meter/subdivision sheet, accent editor with shape states and screen-reader menu (F4–F6, F23) | Goldens incl. high contrast; semantics test of the accent menu |
-| MET-5 | Background playback + lock screen + keep screen on + interruptions through `AudibleSession` (F12–F14); settings persistence (F21) | Integration test on fakes incl. `relaunch()`; *device* 60 min locked + 10 min drift recording logged in `docs/perf.md` |
+| MET-5 | Background playback + lock screen + keep screen on + interruptions through `AudibleSession` (F12–F14); settings persistence (F21) | Integration test on fakes incl. `relaunch()`; emulator 5 min screen-off run keeps playing (60 min and the drift recording: protocol rows MET-P1/P2) |
 | — | **MVP done**: test build to maintainer | |
 | MET-6 | Woodblock sound, flash (F10), vibrate (F11), count-in (F15) | Flash-cap unit test; goldens |
 | MET-7 | Trainer: ramp and gap (F19, F20) | Planner tests per AC |
 | MET-8 | Songs + setlists in serenity_db, `ReorderList`, setlist bar, lock-screen next/previous, Songs destination (F17, F18); schema fixture v1 | Integration test: Next while playing re-anchors; reorder 1↔3 test |
 | MET-9 | Export/import with value-range validation (F22) | Round-trip test; semantic fuzz cases refused |
-| MET-10 | Voice count (F16) | Fake renderer tests; *device* check en/pt/es |
-| MET-11 | Store listing, screenshots, `store-answers.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0 |
+| MET-10 | Voice count (F16) | Fake renderer tests; emulator render in en (voices en/pt/es: protocol row MET-P3) |
+| MET-11 | Store listing, screenshots, `store-answers.md`, `store/review-note.md`, `docs/device-protocol.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0 |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| MET-P1 | 60 min locked | Play at 120 BPM, lock the phone: still clicking after an hour, lock-screen controls work | 60 (passive) |
+| MET-P2 | Drift | Record 10 min at 137 BPM with another phone; in any audio editor the last click lands where expected (method in `docs/perf.md`) | 20 |
+| MET-P3 | Voice count en/pt/es (F16) | Turn on voice count in each language | 5 |
+| MET-P4 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 

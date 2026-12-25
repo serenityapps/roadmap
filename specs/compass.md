@@ -13,7 +13,9 @@ location at most once and never keeping it. No ads, no consent wall, no account.
 
 - Repo: `compass` · App id: `org.serenityapps.compass`
 - Launcher name: en "Compass", pt "Bússola", es "Brújula"
-- Store name (≤30): en "Compass – No Ads, Private" · pt "Bússola – Sem Anúncios" · es "Brújula – Sin Anuncios"
+- Store name (≤30): en "Compass: True North & Bearing" · pt "Bússola: Norte Verdadeiro" · es "Brújula: Norte Verdadero"
+  (critic CR-11: no promotional words in titles, PLATFORM §7.6)
+- Stores: Google Play only for now (PLATFORM §7.12: iOS ships a Compass app); iOS code keeps compiling
 - `serenity.yaml`: `network: false`, `capabilities: [sensors, permissions, text]`, `haptics: true`,
   `locales: [en, pt, es]`, permissions: none at MVP; 1.0 adds coarse location only if Q1 is yes (§7).
 
@@ -52,7 +54,7 @@ ACs run as integration tests with `serenity_sensors`' `FakeOrientationSource` fe
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
 | F1 | Live dial + readout | Fake heading 90°: readout "90°" and cardinal "E" (en) / "L" (pt, *leste*) / "E" (es); the dial's N mark points to −90° on screen; 16-point cardinals, localized via ARB | MVP |
-| F2 | Tilt-compensated, works upright | Fusion is native (kit `serenity_sensors`), so "tilted 35° pitch, true heading 120° → 120° ±1°" is a kit integration-job check (`adb emu sensor set`, PLT-55) and a device row in `docs/perf.md`, not an app test. In the app: the kit's pure-Dart `PointingAxisSelector` (on `Hysteresis`) picks `headingBackCamera` when pitch rises above 65° and returns to `headingScreenTop` below 55° (unit test with fixtures); the UI then shows "Pointing with the back of the phone"; display rotation (portrait, landscape left/right) is corrected inside the kit | MVP |
+| F2 | Tilt-compensated, works upright | Fusion is native (kit `serenity_sensors`), so "tilted 35° pitch, true heading 120° → 120° ±1°" is a kit integration-job check (`adb emu sensor set`, PLT-55) and a maintainer protocol row (§10), not an app test. In the app: the kit's pure-Dart `PointingAxisSelector` (on `Hysteresis`) picks `headingBackCamera` when pitch rises above 65° and returns to `headingScreenTop` below 55° (unit test with fixtures); the UI then shows "Pointing with the back of the phone"; display rotation (portrait, landscape left/right) is corrected inside the kit | MVP |
 | F3 | Accuracy and interference | Fake accuracy `low` → line "Low accuracy: move the phone in a figure 8" + `CalibrationHint`; fake field magnitude 120 µT (outside 20–70 µT) → "Magnetic interference nearby: move away from metal, magnets and electronics"; neither blocks the dial | MVP |
 | F4 | Flat-ness crosshair | A small bubble crosshair shows tilt from flat; centred within ±3° shows "Flat" text, not only colour (D30) | 1.0 |
 | F5a | True north, manual | Settings → North reference → True; enter declination "−19.5" (parser accepts "19.5 W", "19,5°W", "-19.5"); readout = magnetic + declination, label "True north" visible under the readout | 1.0 |
@@ -207,7 +209,7 @@ writing ~250 lines beats a dependency, §13.1 "under ~200 lines" spirit).
 - iOS (~50 lines Swift): `CLLocationManager.requestLocation()` with `desiredAccuracy = kCLLocationAccuracyReduced`.
 Single user (compass), so it stays in the app per PLATFORM §2's rule. The native side is a thin channel (returns one
 fix or an error code); the 20 s timeout, error mapping and "location discarded" logic live in Dart behind the
-interface and are unit-tested with a fake. The native part is a logged device check (SE X6).
+interface and are unit-tested with a fake. The native part is a maintainer protocol row (SE X6, critic CR-02).
 
 ### 8.6 Data model
 
@@ -220,10 +222,10 @@ so export is N/A (D24, reason: settings only; Auto Backup covers them).
 ### 8.7 Testing seams
 
 Fusion is native, in the kit: its tilt accuracy is covered by the kit integration job (`adb emu sensor set`, PLT-55)
-and the per-release device row. In the app, WMM, heading math, `InterferenceDetector` and the use of
+and a maintainer protocol row. In the app, WMM, heading math, `InterferenceDetector` and the use of
 `PointingAxisSelector` are pure Dart (unit tests: NOAA test values, recorded fixtures per orientation, wrap-around
-at 359°→0°, axis hysteresis, interference on irregular sample timestamps). `docs/perf.md` gets a "heading check"
-row per release on the two reference devices (compare with a known landmark bearing). Integration tests use the
+at 359°→0°, axis hysteresis, interference on irregular sample timestamps). The "heading check" against a known
+landmark bearing is maintainer protocol row CMP-P1 (§10), logged in `docs/perf.md`. Integration tests use the
 fake source; goldens use fixed headings.
 
 ### 8.8 Size
@@ -240,8 +242,9 @@ No new native libraries beyond the platform; budget = first measured + 10%, expe
 - **WMM expiry 2029-12-31:** `WmmModel.validUntil` plus a unit test that fails once the run date is within 6 months
   of it, so CI turns red in mid-2029 by itself; CMP-7's roadmap PR adds a dated BACKLOG line "2029-06: ship
   WMM2030". The app keeps working past expiry with a note.
-- **Store 4.2 on iOS** ("duplicates a built-in app"): Compass exists on iOS; our listing leads with accuracy,
-  true north without continuous location and accessibility. If rejected, ship Android-only (Q2).
+- **Store 4.2 on iOS** ("duplicates a built-in app"): avoided for now; compass ships on Google Play only (PLATFORM
+  §7.12, critic CR-03). If the maintainer later asks for iOS, the listing leads with accuracy, true north without
+  continuous location and accessibility.
 - **Play Data safety wording** for on-device-only location use **(verify)**.
 
 ## 10. Plan items
@@ -254,17 +257,25 @@ for the ACs it implements; it's done when those are green in CI.
 | CMP-0 | Repo from template, `serenity_tool new-app compass`, names en/pt/es, `serenity.yaml` | CI green | PLT-14, repo created |
 | CMP-1 | `heading_math` + cardinal (16-point) + l10n of cardinals (en/pt/es) | unit tests incl. wrap-around, deviation sign | CMP-0 |
 | CMP-2 | `CompassViewModel` (with `Clock`) on `FakeOrientationSource`: live, axis selection, accuracy, interference, unsupported, lifecycle (F1–F3, F10, F11) | VM 100%; fixtures for flat, tilted, upright, landscape, irregular timestamps | PLT-17, CMP-1 |
-| CMP-3 | Compass screen with `Dial`, `BigReadout`, accuracy line, `CalibrationHint` | goldens ×8 + tablet + landscape; F1/F3/F10 ACs | PLT-19 (W2), CMP-2 |
+| CMP-3 | Compass screen with `Dial`, `BigReadout`, accuracy line, `CalibrationHint` | goldens ×4 + tablet + landscape; F1/F3/F10 ACs | PLT-19 (W2), CMP-2 |
 | CMP-4 | Crosshair (F4), keep screen on (F12), copy (F9) | ACs | CMP-3 |
 | CMP-5 | Bearing lock, Set bearing field + haptics (F6, F8) | ACs; lock persists across `relaunch` | CMP-3 |
 | CMP-6 | Screen reader: `BigReadout` announce, cardinal-band and deviation-band announcements (F7) | AC with semantics tester on fake time; a11y suite | CMP-3 |
 | CMP-7 | WMM2025 port + `tool/wmm/generate.dart` (committed output) + NOAA test values + `validUntil` | 100% of NOAA test points within 0.01°; regenerate-and-diff test; expiry-warning test | CMP-0 |
 | CMP-8 | True north: manual declination (F5a), setup sheet, settings rows (F13) | F5a AC; goldens | CMP-3, CMP-7 |
-| CMP-9 | (Q1) `ApproximateLocationService` native Android/iOS + spike notes + permission flow (F5b) | F5b AC with fake service; manual device check logged | CMP-8, PLT-21 |
+| CMP-9 | (Q1) `ApproximateLocationService` native Android/iOS + spike notes + permission flow (F5b) | F5b AC with fake service; real-phone check is protocol row CMP-P2 | CMP-8, PLT-21 |
 | CMP-10 | Supporter idle hook (F14), Help text with honest accuracy line, inline tip | F14 AC | PLT-13 |
 | CMP-11 | Screenshots per locale + pseudo-locale run (AC tests already live in each item) | green on emulator | PLT-16 |
-| CMP-12 | Icon, store listing en/pt/es, store answers, privacy manifest, perf + heading check on reference devices (iOS check needs the iOS native path) | `serenity_tool store` green; heading rows logged | PLT-16, PLT-18 |
+| CMP-12 | Icon, store listing en/pt/es, store answers, privacy manifest, `docs/device-protocol.md` (rows below) | `serenity_tool store` green (length and title lint) | PLT-16f, PLT-18 |
 | CMP-13 | 1.0.0 RC: DELIGHT checklist, size budget, CHANGELOG, test build | `test-build` APK at 1.0.0 | all |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the `test-build` APK whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| CMP-P1 | Heading vs a known landmark | Stand where a street or building line has a known bearing (map app), hold flat, then upright at ~35° pitch; both readings within ±5° after a figure-8 calibration; note in `docs/perf.md` | 10 |
+| CMP-P2 | "Use my location once" (only if Q1 = yes) | Tap it outdoors; declination appears; Settings → Location shows no ongoing access | 5 |
+| CMP-P3 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 
@@ -272,6 +283,6 @@ for the ACs it implements; it's done when those are green in CI.
    stored?** Recommended: yes. Declination is large in many places (around 20° in parts of Brazil), most people
    don't know theirs, and the permission is asked only when they tap "Use my location once". If no: ship manual
    entry plus a bundled city picker (~500 cities, GeoNames CC-BY, credited) in 1.1.
-2. **If Apple rejects the iOS build as duplicating the built-in Compass (guideline 4.2), ship Android-only?**
-   Recommended: yes; Android is where the demand and the ad pain are (research platform note), and nothing else
-   changes.
+2. ~~If Apple rejects the iOS build as duplicating the built-in Compass (guideline 4.2), ship Android-only?~~
+   Superseded by PLATFORM Q19 / §7.12 (critic CR-03): compass ships on Google Play only unless you ask for iOS after
+   the first iOS approvals.

@@ -16,6 +16,7 @@ history unless you turn it on. Engine: zxing-cpp through `flutter_zxing`, so no 
 | Launcher name | en "QR Scanner" · pt "Leitor QR" · es "Lector QR" |
 | Store title (≤30) | en "QR & Barcode Scanner" · pt "Leitor QR e Código de Barras" (28) · es "Lector de QR y Códigos" |
 | Short description | en "Scan and make QR codes. Safe link preview. No ads, no tracking." (pt/es translated in `store/listing.yaml`) |
+| Stores | Google Play only for now (PLATFORM §7.12: iOS Camera reads codes); iOS code keeps compiling |
 
 ## 2. Who it's for and the job
 
@@ -44,8 +45,9 @@ Why ours is still worth installing:
 2. **All formats, not just QR.** Built-in scanners read QR and a few others; zxing-cpp reads 32 formats
    (EAN/UPC, Code 128/39/93, ITF, Codabar, DataMatrix, Aztec, PDF417, Micro QR, rMQR, DataBar, MaxiCode)
    ([flutter_zxing README](https://pub.dev/packages/flutter_zxing)).
-3. **Scan from a photo or screenshot** (also via the share sheet): built-in camera scanners can't read a QR code
-   that's already on your screen.
+3. **Scan from a photo or screenshot inside the same app** (also via the share sheet), with the same safe preview,
+   and without Google Lens or a Google account. (iOS Photos and Google Lens can read codes in screenshots too, so
+   store text never claims built-ins can't; critic CR-12.)
 4. **Make codes**, including a Wi-Fi code for guests and a contact card; built-ins only read.
 5. **Typed content, explained:** Wi-Fi password revealed on tap and copyable, contact preview, calendar event
    preview, Pix payment payload shown as payee/amount/key (useful in Brazil; we never pay).
@@ -84,8 +86,8 @@ MVP = first store-ready build. 1.0 = complete app. Each AC is checkable by an in
 | F17 | Generate: contact and email/phone/SMS | Contact form (name, phone, email, org, URL) produces a vCard 3.0 payload; round-trip test; phone/SMS/email produce `tel:`/`SMSTO:`/`mailto:` | 1.0 |
 | F18 | Barcode generation | EAN-13, UPC-A, Code 128 from digits/text with check digit computed and invalid input explained next to the field | 1.0 |
 | F19 | Share-sheet intake | Sharing an image to the app scans it (F8 path); sharing text or a link opens the generator prefilled (Android at 1.0; iOS when the share extension exists, PLATFORM Q4) | 1.0 |
-| F20 | Haptic and sound feedback | A successful scan triggers `Haptics.success()` (core Haptics is the only switch, UX-04; qr has no Vibrate row); no sound by default; optional "Beep on scan" off by default | 1.0 |
-| F21 | Scanner settings | App rows (2): **Keep scan history** (off), **Beep on scan** (off). Core adds Appearance, Haptics (`haptics: true`), Support and rate, Help and about (DECISIONS-round1 #1), 6 rows in all. All formats are always read; if QR-0 shows rare formats cost speed, the format set is fixed in the ADR, not offered as a setting | 1.0 |
+| F20 | Haptic feedback | A successful scan triggers `Haptics.success()` (core Haptics is the only switch, UX-04; qr has no Vibrate row); no sound (critic CR-13: "Beep on scan" cut from 1.0, it would pull `serenity_audio` into a scanner for a setting few touch) | 1.0 |
+| F21 | Scanner settings | App row (1): **Keep scan history** (off). Core adds Appearance, Haptics (`haptics: true`), Support and rate, Help and about (DECISIONS-round1 #1), 5 rows in all. All formats are always read; if QR-0 shows rare formats cost speed, the format set is fixed in the ADR, not offered as a setting | 1.0 |
 
 Delight details folded into the ACs: the scan window is a hint, not a limit (the whole frame is searched);
 the decoded code's corners are drawn briefly on the frozen frame so you know which code was read when several
@@ -134,7 +136,7 @@ top-level screen (on Scan, in the translucent top bar over the preview), never a
 | **Create** | Code type as `SerenityChip`s in a `Wrap` (Link/Text, Wi-Fi, Contact, Phone/SMS/Email, Barcode; chips wrap, nothing scrolls sideways, UX-05); form; live code preview (large, high contrast, white quiet zone); actions Share, Save to Photos, Save as SVG; "Show full screen" (max brightness hint, keeps screen awake while shown) | *Empty form:* placeholder code greyed with "Type something to make a code". *Invalid:* error next to field ("EAN-13 needs 12 or 13 digits"). *Too long:* "Too long for a QR code (max N characters)". *Save failed:* toast with cause |
 | **Full-screen code** | Code centred at max size, label under it (SSID or text), close | Screen stays awake while visible (`ScreenAwake`) |
 | **History** (only while history is on) | `SerenitySearchField`, list of `SerenityListTile` (type icon, title = host/SSID/first line, time), swipe or overflow → Delete (Undo toast); toolbar: Export, Delete all | *Empty:* "Scans you make will appear here." *Search no match:* "No scans match '…'". Tap → result sheet (same safety rules) |
-| **Settings** | `SettingsScreen`: app rows Keep scan history, Beep on scan; core rows Appearance, Haptics, Support and rate, Help and about (6 rows, D15) | Turning history off with saved scans: dialog "Delete your 42 saved scans?" / "Delete scans" / "Keep scans" |
+| **Settings** | `SettingsScreen`: app row Keep scan history; core rows Appearance, Haptics, Support and rate, Help and about (5 rows, D15) | Turning history off with saved scans: dialog "Delete your 42 saved scans?" / "Delete scans" / "Keep scans" |
 
 ## 7. Permissions and privacy
 
@@ -192,7 +194,7 @@ lib/
 - **Scan pipeline:** the injected `CameraService.open(frames: FrameOptions(...))` (DECISIONS-round1 #7; opened only
   after Start scanning or when permission is already granted) → `frames` (`LumaFrame`, throttled by the package to
   ~10 fps) → `BarcodeReader.decodeFrame(frame)` (decodes off the UI isolate; the README states 2–4 ms per frame,
-  check on the reference phone) → `ScanRepository` debounces on the injected `Clock` (same payload within 2 s of the
+  measured on the emulator in QR-0, real phone in protocol row QR-P1) → `ScanRepository` debounces on the injected `Clock` (same payload within 2 s of the
   last close, or while the sheet is open, is ignored; SE-45) → `ScanViewModel.result` → sheet. On result:
   `CameraSession.freeze()`; on close: `unfreeze()`.
 - **Safety:** every URL goes through `UrlInspector` (warnings) and `SafeLauncher.open(uri, untrusted: true,
@@ -291,15 +293,15 @@ CREATE INDEX scan_created ON scan(created_at DESC);
 ```
 Search is `payload LIKE ? ESCAPE '\'` (parameterized; `HistoryRepository` escapes `\`, `%` and `_` in the user's
 text; tests search "100%" and "a_b", SE-44) over at most a few thousand rows; cap at 5,000 rows (oldest removed,
-said in Settings). Settings are `PrefKey`s (DECISIONS-round1 #12): `qr.v1.historyEnabled` (bool, default false),
-`qr.v1.beep` (bool, default false); each has a contract test with corrupt values. Export envelope
+said in Settings). Settings are `PrefKey`s (DECISIONS-round1 #12): `qr.v1.historyEnabled` (bool, default false);
+it has a contract test with corrupt values. Export envelope
 `{"v": 1, ..., data: {scans: [...]}}` with a frozen fixture per released `v` (DECISIONS-round1 #13).
 
 ## 9. Risks and unknowns
 
 1. **Scan speed and blurry close-ups on low-end phones** (CameraX autofocus, no ML Kit). Spike QR-0: run zxing on
-   luma frames from the reference phone; measure time-to-result on 10 printed fixtures (small, glossy, damaged,
-   inverted). Decide frame size (720p vs 1080p analysis) and whether `tryHarder`/`tryInvert` stay on.
+   host and emulator against 10 rendered fixtures (small, glossy-simulated, damaged, inverted) with conservative
+   defaults; time-to-result on 10 printed codes with a real phone is protocol row QR-P1 (critic CR-02). Decide frame size (720p vs 1080p analysis) and whether `tryHarder`/`tryInvert` stay on.
 2. **First-launch friction:** the Start scanning tap (DECISIONS-round1 #2) costs one tap once; later launches are
    0 taps. Nothing to decide.
 3. **Unicode homograph detection is heuristic.** We flag punycode and mixed scripts; whole-script Cyrillic
@@ -329,8 +331,8 @@ test for its features' ACs. The repo is created when QR-1 starts (ARC-23).
 | --- | --- | --- |
 | QR-K1 | (= PLATFORM PLT-25) kit: `UrlInspector` + punycode decoder + `SafeLauncher.allowedSchemes` | RFC 3492 vectors pass; each §8.4 rule has a fixture test; 100% coverage |
 | QR-K2 | (= PLATFORM PLT-26; `ShareService` already in PLT-9) kit: `ShareService.shareText/shareFiles`; `serenity_files` `GallerySaver` + `FileSaver` (native) + `IncomingShare` text | fake tests; manual check on Android 9 and 14 + iOS simulator noted in `docs/perf.md` of kit |
-| QR-K3 | (= PLATFORM PLT-27) kit: `serenity_barcode` + ds `WarningLine`, `CodePreview` | goldens ×8 + tablet, a11y |
-| QR-0 | Spike: zxing on reference phone, frame size, flags; APK size | `docs/decisions/0002-scan-engine.md` with numbers |
+| QR-K3 | (= PLATFORM PLT-27) kit: `serenity_barcode` + ds `WarningLine`, `CodePreview` | goldens ×4 + tablet, a11y |
+| QR-0 | Spike: zxing on host + emulator (rendered fixtures), frame size, flags; APK size; conservative defaults until QR-P1 | `docs/decisions/0002-scan-engine.md` with numbers |
 | QR-1 | App from template (`new-app qr`), `serenity.yaml` (camera, barcode, files, permissions, text; db added at QR-10) | green CI, APK builds, permission diff = CAMERA only |
 | QR-2 | Domain: `PayloadClassifier`, `PixParser`, fixtures for every type | 100% domain coverage |
 | QR-3 | Scan screen + `ScanRepository` debounce (`Clock`) + permission states incl. Start scanning (F1, F2, F7, F12) | widget tests for each state; F1/F2/F7/F12 AC tests incl. "no dialog before Start scanning"; integration test with fake frames |
@@ -338,18 +340,27 @@ test for its features' ACs. The repo is created when QR-1 starts (ARC-23).
 | QR-5 | Actions: open-with-confirm, copy (sensitive flag), share, call/SMS/email/maps handoff (F5, F6) | F5/F6 AC tests: no launch without confirm; refused schemes; no Call for service codes; sensitive copy flag |
 | QR-6 | Scan from photo + chooser + >100 MP refusal (F8) | F8 AC test on fixture images incl. none/many/oversized header |
 | QR-7 | Create: text/link + Wi-Fi + live preview + share/save PNG/SVG (F9–F11) | F9–F11 AC tests; round-trip tests; save via fakes |
-| QR-8 | MVP polish: state-restoration of the result sheet and forms (`restartAndRestore` test), supporter slot (`isIdle`), native review of pt/es wording, store listing, screenshots incl. pseudo-locales (ARC-22) | DELIGHT checklist ✅/N/A; `test-build` APK |
-| QR-9 | Native actions: Wi-Fi add (Android 11+), contact/event insert with `.vcf`/`.ics` fallback (F13, F14) | F13/F14 Dart-side AC tests with a fake channel; thin native code (no branches beyond intent building) logged as a device check (SE X6) |
+| QR-8 | MVP polish: state-restoration of the result sheet and forms (`restartAndRestore` test), supporter slot (`isIdle`), pt/es wording machine-checked (pt review is protocol row QR-P4), store listing, screenshots incl. pseudo-locales (ARC-22) | DELIGHT checklist ✅/N/A; `test-build` APK |
+| QR-9 | Native actions: Wi-Fi add (Android 11+), contact/event insert with `.vcf`/`.ics` fallback (F13, F14) | F13/F14 Dart-side AC tests with a fake channel; thin native code (no branches beyond intent building); real-phone check is protocol row QR-P2 (SE X6) |
 | QR-10 | History opt-in: db, tab appears/disappears, list, search (`ESCAPE`), delete/undo, delete all, off → "Delete your N saved scans?" (F15) | F15 AC test; migration harness fixture for schema 1 |
 | QR-11 | History export/import + CSV escaping + import validation (F16) | F16 AC test; injection fixture test; envelope `v1` fixture |
 | QR-12 | Generate contact/phone/SMS/email + barcodes with check digits (F17, F18) | F17/F18 AC tests; round-trips |
-| QR-13 | Share intake (F19), haptics/beep (F20), settings rows (F21) | F19–F21 AC tests; Android intent-filter integration test |
-| QR-14 | 1.0 release PR: DELIGHT pass, perf numbers, store answers | release checklist done |
+| QR-13 | Share intake (F19), haptics (F20), settings row (F21) | F19–F21 AC tests; Android intent-filter integration test |
+| QR-14 | 1.0 release PR: DELIGHT pass, emulator perf numbers, store answers (store text checked against §3 item 3: no "built-ins can't" claim), `docs/device-protocol.md` | release checklist done |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the `test-build` APK whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| QR-P1 | Scan speed | Scan 10 printed codes (a menu, a product barcode, a small or glossy one, a screen): each under ~1 s; note misses in `docs/perf.md` | 10 |
+| QR-P2 | Native actions (F13, F14) | Scan a Wi-Fi code and add it; scan a contact and an event and add each | 5 |
+| QR-P3 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
+| QR-P4 | pt wording (optional) | Read the pt screens and store text | 10 |
 
 ## 11. Questions for the maintainer
 
 Former Q1 (camera dialog on first launch) is closed by DECISIONS-round1 #2: a **Start scanning** button gates the
-dialog. Shared questions (supporter prompt, pt/es variants, thin-adapter coverage, gate paths) are asked once in
+dialog. Shared questions (supporter prompt, pt/es variants, thin-adapter coverage, repository gates) are asked once in
 DECISIONS-round1, not here.
 
 1. **History off by default, as you asked, with no nudge to turn it on?** Recommended: yes, and no tip

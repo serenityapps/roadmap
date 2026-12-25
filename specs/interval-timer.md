@@ -15,6 +15,8 @@ ads in the middle of a set, no account, no workout tracking.
 - Repo: `interval-timer` · app id `org.serenityapps.intervaltimer`
 - Display name: en **Interval Timer** · pt **Timer de Intervalos** · es **Temporizador de Intervalos**
 - Store title (≤30): en "Interval Timer: HIIT & Tabata" · pt "Timer de Intervalos: HIIT" · es "Temporizador HIIT y Tabata"
+- Stores: Google Play, then the App Store as the 1st iOS submission (PLATFORM §7.12: iOS Clock has no rounds, phases
+  or spoken cues)
 
 ## 2. Who it's for and the job
 
@@ -50,7 +52,8 @@ engine's music-mix level (F9), and every feature free.
 
 ACs are written so an `integration_test` can check them with `FakeAudioEngineFactory` (its engines record a
 scheduled-play log), `FakeAudibleSession`, `FakeClock` and an in-memory `DatabaseOpener` injected through
-`AppDependencies` (DECISIONS-round1 #7), unless marked *device*. "Relaunch" means `serenity_test` `relaunch()`
+`AppDependencies` (DECISIONS-round1 #7), unless marked *device*: a *device* row is a maintainer protocol row (§10),
+never a done-when, and store-ready excludes it (critic CR-02). "Relaunch" means `serenity_test` `relaunch()`
 (unmount, dispose dependencies, reopen stores from the same test directory, advance `FakeClock`); real process death
 is the manual "Don't keep activities" row of the release checklist.
 
@@ -65,7 +68,7 @@ is the manual "Don't keep activities" row of the release checklist.
 | F7 | **Transport**: pause/resume, skip to next phase, back to start of phase (or previous if <2 s in), stop with confirm-by-undo | Skip during work moves to the following rest; Stop shows a `SerenityToast` with Undo (platform accessible timeout; stays until acted on while a screen reader is on, DECISIONS-round1 #4) that restores the exact position | MVP |
 | F8 | **Beep cues**: distinct start-of-work, start-of-rest and end-of-workout sounds (always on while cue volume > 0); 3-2-1 countdown beeps before each phase change (one switch, default on) | With FakeAudioEngine, a 20 s work segment schedules countdown beeps at 17, 18, 19 s and the rest sound at 20 s, each within ±1 ms of engine time; with countdown off only the rest sound is scheduled | MVP |
 | F9 | **Cue volume** independent of media volume (app slider 0–100%), with a test-sound button; 0% means sounds off (see §5, no background without sound) | Slider change alters the volume of the next scheduled cue; test button plays the work cue once | MVP |
-| F10 | **Background and lock screen**: cues keep playing with the screen off or the app in background; lock-screen/notification shows phase, time left, Pause/Skip | *device*: 20-minute workout with screen locked plays every cue on the reference Android phone and iPhone (logged in `docs/perf.md`); integration test asserts `FakeAudibleSession.start` with phase info, controls {pause, play, next} and `keepAlive: true` | MVP |
+| F10 | **Background and lock screen**: cues keep playing with the screen off or the app in background; lock-screen/notification shows phase, time left, Pause/Skip | *device* (protocol row INT-P1): 20-minute workout with screen locked plays every cue on an Android phone and an iPhone (logged in `docs/perf.md`); integration test asserts `FakeAudibleSession.start` with phase info, controls {pause, play, next} and `keepAlive: true` | MVP |
 | F11 | **Mix with music**: cues play over other apps' audio; option "Lower music during cues" (Android; iOS if PLT-31 spike passes) | Default profile is mix-with-others; with the option on, each cue calls `duckOthersDuring(cue length + 150 ms)` | 1.0 |
 | F12 | **Voice cues** (device text-to-speech, pre-rendered when Start is tapped): "Work", "Rest", "Get ready", "Round N of M", "Halfway", "Last round", "Done", localized | With FakeSpeechRenderer, starting a Tabata renders the phrase set once and schedules "Rest" at each rest boundary. With a 1 s fake render delay and no prep segment, Start shows a spinner, the run begins when rendering ends (≤2 s; Cancel starts with beeps only) and the first phrase is still scheduled at 0:00. `availability(appLocale)` = `noEngine` → Voice row reads "No voice installed on this phone. Beeps will play."; = `noVoiceForLocale` → "No Portuguese voice on this phone. Beeps will play." (language name localized); in both cases voice cues stay off and beeps continue | 1.0 |
 | F13 | **Halfway and last-round cues** (optional, off by default) | With halfway on, a 40 s segment schedules the halfway cue at 20 s | 1.0 |
@@ -329,12 +332,12 @@ rounds 1–99; AMRAP 1 s–5999 s; compiled timeline ≤5000 segments and ≤24 
 
 | # | Risk | Mitigation / spike |
 | --- | --- | --- |
-| R1 | **iOS background:** cues need the audio session alive between cues; keeping the device rendering silence between cues can look like the "silent audio" trick to App Review (guideline 2.5.4 allows background audio for its intended purpose) | Only while a run with at least one sound cue is active; review notes explain "audible workout cues while the phone is locked"; if rejected, fallback is local notifications with sounds per boundary (≤64 pending) and a foreground-only voice. **Spike INT-0** on a real iPhone |
-| R2 | Android OEM battery killers stopping the FGS mid-workout | `mediaPlayback` FGS with a media session is the most protected kind; Help text for the few OEMs; *device* soak test 60 min |
+| R1 | **iOS background:** cues need the audio session alive between cues; keeping the device rendering silence between cues can look like the "silent audio" trick to App Review (guideline 2.5.4 allows background audio for its intended purpose) | Only while a run with at least one sound cue is active; review notes explain "audible workout cues while the phone is locked"; if rejected, fallback is local notifications with sounds per boundary (≤64 pending) and a foreground-only voice. **Spike INT-0** on the emulator and iOS simulator; real iPhone in protocol row INT-P1 |
+| R2 | Android OEM battery killers stopping the FGS mid-workout | `mediaPlayback` FGS with a media session is the most protected kind; Help text for the few OEMs; 60 min soak is protocol row INT-P2 |
 | R3 | iOS per-cue ducking: `duckOthers` applies while the session is active, so toggling it per cue may need deactivate/reactivate, which risks suspension | Spike in PLT-31; if it fails, iOS hides the option and always mixes (cue volume slider still independent) |
 | R4 | TTS quality and latency vary; some phones have no engine or no voice for the app language | Pre-render when Start is tapped (spinner ≤2 s, Cancel = beeps only, F12); missing phrases fall back to beeps and their boundaries are not marked `voiceSpoken`, so the phase label announces them (F21); availability per locale shown in Settings |
 | R5 | `audio_service` requires `MainActivity extends AudioServiceActivity` and one handler per app | Managed by sync (`audio.background: true`), proven first in this app |
-| R6 | Integration tests can't hear audio | Cue timing asserted on the fake's schedule log; real timing measured once per release on device (`docs/perf.md`: cue onset error vs. expected, target ≤10 ms) |
+| R6 | Integration tests can't hear audio | Cue timing asserted on the fake's schedule log; onset error measured on the emulator per release as a trend, and on a phone in protocol row INT-P3 (`docs/perf.md`, target ≤10 ms) |
 | R7 | PLATFORM §7.2 wording ("never a silent-audio keep-alive trick") vs. what any interval timer must do between cues | Ask the architect to reword: "device keeps rendering only while a run with audible cues is active" (done, PLATFORM §7.2 round 2) |
 
 ## 10. Plan items
@@ -348,24 +351,34 @@ tests for its own ACs (DECISIONS-round1 #6); INT-13 only reviews wording and tak
 
 | Id | Item | Done when |
 | --- | --- | --- |
-| INT-0 | Spike (no merge to main): background cues on iPhone + Android with `keepAlive`, `playScheduled`, audio_service; measure onset error | Note in `docs/decisions/0002-background-cues.md` with results; go/no-go for R1/R3 |
+| INT-0 | Spike (no merge to main): background cues on the Android emulator (screen off via `adb shell input keyevent 26`) and iOS simulator with `keepAlive`, `playScheduled`, audio_service; measure onset error there; conservative defaults until protocol rows INT-P1/P3 | Note in `docs/decisions/0002-background-cues.md` with results; go/no-go for R1/R3 |
 | INT-1 | Repo from template, `new-app`, `serenity.yaml`, size budget measured | CI green; test-build APK installs |
 | INT-2 | Domain: models, `WorkoutCompiler` (Tabata/EMOM/AMRAP/custom), `CuePlanner` | 100% domain coverage; compiler rules F6 tested |
 | INT-3 | `WorkoutSession` use case on fakes: clock + scheduler + `FakeAudibleSession` + snapshot/restore; Run VM | VM tests running→paused→resumed→finished; restore test F17 via `relaunch()`; 20-minute FakeClock run: cue offsets and displayed boundaries agree within 1 ms |
-| INT-4 | Run screen UI (F5, F7, F19, F21) + Summary | Goldens ×8 + tablet; a11y suite; live-region tests for voice off (F21 tests 2–3) |
+| INT-4 | Run screen UI (F5, F7, F19, F21) + Summary | Goldens ×4 + tablet; a11y suite; live-region tests for voice off (F21 tests 2–3) |
 | INT-5a | Home + quick cards + last-used card + default Tabata on first launch (F15, D01) | Integration test: cold start → Start in 1 tap → cues on fake |
 | INT-5b | One generic `WorkoutFormViewModel` + Tabata form (F1) | Form tests incl. invalid input and live total 4:00 |
 | INT-5c | EMOM + AMRAP forms on the same VM (F2, F3) | Form + AMRAP "+1 round" tests |
-| INT-6 | Background playback + lock-screen info and controls through `AudibleSession` (F10), keep screen on (F16) | Integration test asserts `FakeAudibleSession` calls; *device* 20 min locked run logged |
+| INT-6 | Background playback + lock-screen info and controls through `AudibleSession` (F10), keep screen on (F16) | Integration test asserts `FakeAudibleSession` calls; emulator 5 min screen-off run keeps cues scheduled (20 min on a phone: protocol row INT-P1) |
 | INT-7 | Saved workouts in serenity_db: save/delete/undo (F14 MVP); migration fixture v1 | Survives restart; harness green |
 | INT-8 | Settings (6 app rows): cue volume + test, countdown beeps, keep screen on; phase haptics on core Haptics (F8, F9, F16, F23) | Widget + integration tests |
 | — | **MVP done**: test build to maintainer | |
 | INT-9 | Custom builder with `ReorderList` and repeat block (F4), duplicate/reorder (F14) | Builder integration test compiles expected segments |
-| INT-10 | Voice cues with `SpeechRenderer` incl. render-before-start and no-voice-for-locale (F12), halfway/last-round (F13) | Fake-renderer tests (1 s delay, `noVoiceForLocale`); F21 test 1 (voice on → phase label has no live region), test 2 with `noEngine` (UX-62), and tests 4–6 (volume 0%, render cancelled, one failed phrase → live region at exactly the unvoiced boundaries; UX-63), all driven by `CuePlanner`'s `voiceSpoken` marks; *device* check in en/pt/es |
+| INT-10 | Voice cues with `SpeechRenderer` incl. render-before-start and no-voice-for-locale (F12), halfway/last-round (F13) | Fake-renderer tests (1 s delay, `noVoiceForLocale`); F21 test 1 (voice on → phase label has no live region), test 2 with `noEngine` (UX-62), and tests 4–6 (volume 0%, render cancelled, one failed phrase → live region at exactly the unvoiced boundaries; UX-63), all driven by `CuePlanner`'s `voiceSpoken` marks; voices en/pt/es are protocol row INT-P4 |
 | INT-11 | Interruptions (F18), mix/duck option (F11) | Fake interruption tests |
 | INT-12a | Landscape/big display (F20) | Goldens landscape phone and tablet |
 | INT-12b | Export/import with value-range validation (F22, §8.6) | Round-trip test; semantic fuzz cases rejected |
-| INT-13 | Store: listing en/pt/es, screenshots, `store-answers.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0; DELIGHT ✅/N/A list in PR |
+| INT-13 | Store: listing en/pt/es, screenshots, `store-answers.md`, `store/review-note.md` (background-audio line, PLATFORM §7.12), `docs/device-protocol.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0; DELIGHT ✅/N/A/protocol list in PR |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| INT-P1 | Locked-screen cues (F10) | Start a 20-min workout, lock the phone, put it away: every beep heard; lock-screen controls work. Android first; iPhone before the iOS submission | 20 (passive) |
+| INT-P2 | 60-min soak | One long custom workout with the screen off; no stop, no drift you can hear | 60 (passive) |
+| INT-P3 | Cue timing | Record a Tabata on another phone, check beep spacing in any audio editor (≤10 ms off) | 15 |
+| INT-P4 | Voices en/pt/es (F12) | Turn on voice cues in each language: phrases spoken, missing voice falls back to beeps | 5 |
+| INT-P5 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 

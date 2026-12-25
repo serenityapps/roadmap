@@ -8,6 +8,8 @@ export, counted by the phone's own step sensor with no account and no cloud. And
 foreground service (the only reliable way, see §9); iOS reads the system's CoreMotion pedometer, which keeps the
 last 7 days. Repo `steps`, app id `org.serenityapps.steps`.
 Store names: en **Steps: Pedometer** · pt **Passos: Pedômetro** · es **Pasos: Podómetro**.
+**1.0 is Android only (critic CR-14, Q2; PLATFORM §7.12):** F6 and F15 and their items STP-6/STP-14 move to "later"; the
+iOS build compiles with an `UnsupportedStepSource` (the "no sensor" state) and is never submitted.
 
 ## 2. Who it's for and the job
 People who want to know how much they walk today and over weeks, without a fitness platform, a Google/Samsung
@@ -32,7 +34,7 @@ Incumbents (R#29): Leap Step Counter 100M+, StepsApp 10M+; complaint in the rese
 | F3 | Live count while the app is open | Fake source emits +10 → Today updates within 1 s (FakeClock); the count is one `BigReadout` node read with its unit on focus, an "Announce" button appears only while a screen reader is on, and no live announcements are made (PLATFORM `BigReadout` rule; steps defines no "announce changes" band) | MVP |
 | F4 | Counting notification (Android, required by the foreground service) shows today's steps, with a "Stop counting" action | Dart side (channel fake): a "stopped by notification" event → `isRunning` false and Today shows "Not counting". Native side: JVM unit test of `NotificationThrottle` (≤ 1 update per minute). The real notification is a device-protocol row | MVP |
 | F5 | Survives reboot (Android): service restarts after boot if it was on | `StepBootReceiver` logic (`shouldRestart(countingOn)`) has a JVM unit test; the `system-events` host phase of `integration-test.yml` sends `BOOT_COMPLETED` to the app with counting on and phase 2 asserts `isRunning`; real reboot keeps pre-reboot steps (manual release protocol) | MVP |
-| F6 | iOS: backfill the last 7 days hour by hour from CoreMotion on launch and resume | Fake pedometer with 7 days of hours → DB has 168 hour rows; re-running doesn't duplicate | MVP |
+| F6 | iOS: backfill the last 7 days hour by hour from CoreMotion on launch and resume | Fake pedometer with 7 days of hours → DB has 168 hour rows; re-running doesn't duplicate | later (CR-14: 1.0 is Android only) |
 | F7 | Own goal (default 8,000, any value 100–100,000) | Change goal → progress and history goal line update; past days keep the goal they had | MVP |
 | F8 | History: `HistoryView` (week/month/year bars, goal line, days-at-goal count, average) | Fixture 30 days → month view average equals fixture mean; "12 days at goal" | MVP |
 | F9 | Honest gaps: hours/days with no data show "Not recorded", never zero | A day with no rows renders hatched with "Not recorded" label, excluded from averages | MVP |
@@ -41,7 +43,7 @@ Incumbents (R#29): Leap Step Counter 100M+, StepsApp 10M+; complaint in the rese
 | F12 | No-sensor and denied states | Device without step sensor → "This phone has no step sensor" state, no crash; denied → `PermissionCard` | MVP |
 | F13 | Android widget: today's steps + goal bar, tap opens Today | Widget shows the same number as the notification within 1 min | 1.0 |
 | F14 | Pause counting from the app (Settings → "Count steps in the background" switch) | Off → service stops, Today shows "Not counting" with "Start counting" | MVP |
-| F15 | iOS widget (WidgetKit) | Shows last published count; after the Apple account (PLATFORM Q4) | 1.0 |
+| F15 | iOS widget (WidgetKit) | Shows last published count; after the Apple account (PLATFORM Q4) | later (CR-14: 1.0 is Android only) |
 
 ## 5. Out of scope / later, and anti-features
 **Later:** Health Connect / Apple Health write or read (needs Play health-permission declarations and HealthKit
@@ -180,8 +182,10 @@ measure + 10% (expected ~10 MB). The release APK's exported components are check
    events; Android's own guide ties step-sensor registration to a foreground service ([Android guide](https://developer.android.com/health-and-fitness/fitness/basic-app/read-step-count-data)).
    That means a permanent (silent, low-importance) notification and a Play FGS declaration. Without it the app would
    only count while open, which is useless for a pedometer. → maintainer question 1.
-2. **Battery.** Step counter + batching should be cheap, but it's unmeasured. **Spike STP-0** on the reference phone:
-   24 h with counting on; target ≤2% battery/day *(proposed)*; log in `docs/perf.md`. If worse, raise batching latency.
+2. **Battery.** Step counter + batching should be cheap, but it's unmeasured. **Spike STP-0a** (agent, emulator) sets
+   conservative defaults (batching on, notification throttle) in an ADR; **protocol row STP-P1** (maintainer's phone,
+   24 h with counting on; target ≤2% battery/day *(proposed)*; log in `docs/perf.md`) confirms them, and if worse the
+   agent raises batching latency (critic CR-14).
 3. **OEM task killers** (Xiaomi, Huawei, some Samsung) may kill the FGS. Help explains the system battery page; we
    don't request battery-optimisation exemption (PLATFORM §7.2). The status line shows "Not counting since 10:42"
    when the service died (last heartbeat older than 15 min) so data gaps are visible.
@@ -203,29 +207,40 @@ PLT-29 (CsvWriter), PLT-46 (`HistoryView`), the `serenity_tool sync` support for
 integration test for its own ACs; STP-11 only reviews wording.**
 | Id | Item | Done when |
 | --- | --- | --- |
-| STP-0 | Spike: Kotlin FGS + step counter on the reference phone, 24 h battery and accuracy vs. a manual count of 500 steps; iOS CMPedometer history depth check; whether the emulator exposes a step counter to `adb emu sensor` | Note in `docs/decisions/0002-counting.md` with numbers |
+| STP-0 | Split in the critic round (CR-14). **STP-0a** (agent): Kotlin FGS + step counter on the emulator, whether `adb emu sensor` exposes a step counter (`sensor set step-counter`), CoreMotion API notes for later; ADR with conservative defaults (batching on, notification throttle). **STP-0b** (maintainer): protocol rows STP-P1/P2 on the test APK when he chooses | STP-0a: `docs/decisions/0002-counting.md` with emulator numbers and the defaults |
 | STP-1 | Repo from template, serenity.yaml, PRODUCT.md (F1–F15) | CI green; Today renders with a fake source |
 | STP-2 | Domain: CounterFolder (raw samples → hours: deltas, reboot by counter drop or boot count, hour split, midnight, torn lines), DayAggregator (gaps), DistanceEstimator | 100% coverage with recorded fixture sequences |
 | STP-3 | DB v1 + StepRepository/GoalRepository + fakes; migration fixtures; value limits | Repo tests: idempotent upsert, corrupt journal line skipped and logged, out-of-range values refused |
-| STP-4a | Android native: StepCounterService (raw-sample journal, notification running sum + throttle) | JVM unit tests for `SampleJournal`, `NotificationThrottle`; device protocol row (counts on the reference phone) |
+| STP-4a | Android native: StepCounterService (raw-sample journal, notification running sum + throttle) | JVM unit tests for `SampleJournal`, `NotificationThrottle`; emulator run with `adb emu sensor` step events reaches the journal (real counts: protocol row STP-P2) |
 | STP-4b | Android native: StepChannel (drain/ack, live samples) + StepBootReceiver | JVM unit test for `shouldRestart`; `system-events` phase: BOOT_COMPLETED with counting on → `isRunning`; Dart integration test drains a fixture journal through the channel |
-| STP-5 | Today screen + VM (states: first run naming both dialogs, counting, not counting, denied, no sensor; supporter slot) | Goldens ×8 + a11y; F1, F2, F3, F4 (Dart side), F12, F14 ACs |
-| STP-6 | iOS native Pedometer + backfill | F6 AC with a fake; device check of history depth noted |
+| STP-5 | Today screen + VM (states: first run naming both dialogs, counting, not counting, denied, no sensor; supporter slot) | Goldens ×4 + a11y; F1, F2, F3, F4 (Dart side), F12, F14 ACs |
+| STP-6 | **Later (critic CR-14):** iOS native Pedometer + backfill, only if the maintainer asks for iOS | — |
 | STP-7 | Goal sheet + goal history | F7 AC |
 | STP-8 | History screen with `HistoryView`, day sheet, gaps | F8, F9 ACs |
 | STP-9 | Settings (5 app rows, no Haptics row), Help tips | F10, F14 ACs |
 | STP-10 | Export CSV/JSON, import JSON with value limits | F11 AC |
-| STP-11 | Wording review en/pt/es, listing (no health claims), store answers incl. FGS + Health declarations text, icon | **MVP done** |
+| STP-11 | Wording check en/pt/es (es machine-checked; pt review is protocol row STP-P3), listing (no health claims), store answers incl. FGS + Health declarations text, icon | **MVP done** |
 | STP-12 | Android widget | F13 AC |
-| STP-13 | 1.0 RC: DELIGHT pass, battery numbers, restore test | Release PR ✅ |
-| STP-14 | iOS widget (after Apple account) | F15 AC |
+| STP-13 | 1.0 RC: DELIGHT pass, emulator numbers, restore test, `docs/device-protocol.md` | Release PR ✅ (battery is protocol row STP-P1) |
+| STP-14 | **Later (critic CR-14):** iOS widget, only if the maintainer asks for iOS | — |
+
+### Maintainer protocol (critic CR-02/CR-14: not done-whens; on the test APK whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| STP-P1 | Battery | Turn counting on, live a normal day; Settings → Battery shows Steps under ~2% for 24 h; note it in an issue | 2 (+ a day) |
+| STP-P2 | Accuracy | Walk 500 steps counting them yourself; the app is within ±5% | 10 |
+| STP-P3 | pt wording (optional) | Read the pt screens and store text | 10 |
+| STP-P4 | Reboot and widget | Reboot with counting on: it resumes and the widget updates | 5 |
+| STP-P5 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 1. **On Android, count in the background with a foreground service and a permanent silent notification
    ("4,213 steps today")?** Recommended: **yes**. It's the only way Android delivers step-sensor events to an app
    that isn't on screen; the notification doubles as a glanceable count; one switch turns it off.
-2. **Ship steps on iOS too, even though Health already counts steps?** Recommended: **yes, but as the lower priority
-   platform**: CoreMotion makes it cheap (~120 lines of Swift), and the same export format matters to people with
-   both phones. Store text won't claim to beat Health.
+2. **(Sharpened in the critic round, CR-14) Ship steps on Android only for 1.0 (no iOS build in the App Store)?**
+   Recommended: **yes**. Apple Health already counts steps on every iPhone and this spec calls iOS its weakest case;
+   leaving it out lowers the 4.3 risk for the other apps (PLATFORM §7.12, Q21). If you want iOS later, STP-6 and
+   STP-14 (~2 nights, CoreMotion) bring it back.
 3. **Default goal 8,000 steps?** Recommended: **yes**, editable in one tap and never presented as health advice.
    (Any round number works; 10,000 invites "is that healthy?" debates.)

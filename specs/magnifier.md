@@ -13,7 +13,9 @@ magnify a photo without any permission. No ads before magnifying, no account, no
 
 - Repo: `magnifier` · App id: `org.serenityapps.magnifier`
 - Launcher name: en "Magnifier", pt "Lupa", es "Lupa"
-- Store name (≤30): en "Magnifier – No Ads, Private" · pt "Lupa – Sem Anúncios" · es "Lupa – Sin Anuncios"
+- Store name (≤30): en "Magnifier: Light & Filters" · pt "Lupa com Luz e Filtros" · es "Lupa con Luz y Filtros"
+  (critic CR-11: no promotional words in titles, PLATFORM §7.6)
+- Stores: Google Play only for now (PLATFORM §7.12: iOS ships a strong Magnifier); iOS code keeps compiling
 - `serenity.yaml`: `network: false`, `capabilities: [camera, permissions, files]`, `haptics: true`,
   `locales: [en, pt, es]`, permissions `android: [CAMERA]`, `ios: [NSCameraUsageDescription]`
 
@@ -30,7 +32,7 @@ Path from cold launch: **0 taps** once camera access was granted (live view, las
 **iOS** has Magnifier built in, and it's very good (zoom, light, filters, freeze; detection modes on LiDAR phones).
 Honest position: on iOS we don't out-magnify Apple. Our iOS build offers the same simple app people use on
 Android, **photo magnifying without camera access** (F9) and **one-tap share of a frozen image** (F10); that's it.
-See Q1 (Android-first).
+See Q1: Android only for now (PLATFORM §7.12).
 
 **Android**: Google's Magnifier app exists but only for **Pixel 5 and later** (not Pixel Tablet), with zoom, light,
 11 filters, freeze, mirror mode and text search
@@ -202,15 +204,16 @@ iOS: none in 1.0.
 ### 8.7 Performance and size
 
 Preview at `PreviewQuality.high1080` for steadiness and battery; capture at max. Filters via `ColorFilter`
-are GPU-cheap (no `saveLayer` beyond the filter's own). Measure frame times on the reference Android phone at 8×
-zoom with a filter (D09). Size: the camera plugin adds CameraX; budget = first measured + 10% **(measure; expect
+are GPU-cheap (no `saveLayer` beyond the filter's own). Frame times at 8× zoom with a filter (D09) are
+maintainer protocol row MAG-P1; the emulator's virtual camera gives a trend number per release. Size: the camera plugin adds CameraX; budget = first measured + 10% **(measure; expect
 +1–2 MB over units)**.
 
 ## 9. Risks and unknowns
 
-- **Apple 4.2/4.3:** iOS ships an excellent Magnifier; App Review may see ours as duplicative. Q1.
+- **Apple 4.2/4.3:** iOS ships an excellent Magnifier; avoided for now by shipping on Google Play only (PLATFORM
+  §7.12, critic CR-03; Q1).
 - **Low-end Android cameras** with fixed focus or tiny zoom ranges: the app must degrade (hide focus lock, cap
-  zoom) without errors; fake scripts cover it, a cheap device check is a release item.
+  zoom) without errors; fake scripts cover it, and a cheap real-phone check is protocol row MAG-P2.
 - **Thermal:** long live sessions heat phones; mitigated by 1080p preview and Freeze; no auto-timeout in 1.0
   (it would interrupt reading, ANTI 13/36).
 - **Shutter sound on capture** in some regions (e.g. Japan) on iOS **(verify)**: acceptable; Freeze explains.
@@ -225,23 +228,33 @@ for the ACs it implements; it's done when those are green in CI.
 | --- | --- | --- | --- |
 | MAG-0 | Repo from template, `new-app magnifier`, names, `serenity.yaml` (camera, permissions, files) | CI green; release permission diff shows only CAMERA (+ billing) | PLT-14, PLT-22, repo created |
 | MAG-1 | `MagnifierViewModel` on `FakeCameraService`: first run, permission flow, live, lifecycle, errors incl. open failure (F1, F8, F16) | VM 100% | PLT-21, PLT-22 (+ §8.4 additions) |
-| MAG-2 | Magnifier screen: preview, big control bar, zoom slider/buttons/pinch, light (F2, F3, F12) | goldens ×8 + tablet + landscape incl. 2× text; F2/F3/F12 ACs | MAG-1, PLT-22 (W3) |
+| MAG-2 | Magnifier screen: preview, big control bar, zoom slider/buttons/pinch, light (F2, F3, F12) | goldens ×4 + tablet + landscape incl. 2× text; F2/F3/F12 ACs | MAG-1, PLT-22 (W3) |
 | MAG-3 | Freeze with full-res still, pan/zoom with gestures and with Zoom −/+, `NudgePad`, double-tap, scroll actions; cache cleanup (F4) | F4 AC incl. the no-gesture corner read; cleanup tests (unfreeze, `paused`, next start) | MAG-2 |
 | MAG-4 | Focus tap + lock, brightness (F5, F7) | ACs; hidden when unsupported | MAG-2 |
 | MAG-5 | Filters: matrices, sheet, persistence (F6) | golden per filter; matrix unit tests | MAG-2 |
 | MAG-6 | Photo magnifying via `PhotoPicker` (F9) | F9 AC with fake picker | PLT-23, MAG-5 |
 | MAG-7 | Share frozen/photo image as PNG with filter applied (F10) | F10 AC; output is PNG with only IHDR/IDAT/IEND chunks | MAG-3, MAG-5 |
 | MAG-8 | Settings (F13, F14: 2 app rows), Help, supporter idle hook (F15) | ACs | PLT-13 |
-| MAG-9 | Android Quick Settings tile via `serenity.yaml` `android.tiles` (sync support is kit PLT-20) (F11) | manual device check logged; manifest diff matches | PLT-20 |
+| MAG-9 | Android Quick Settings tile via `serenity.yaml` `android.tiles` (sync support is kit PLT-20) (F11) | manifest diff matches; the tile on a real phone is protocol row MAG-P3 | PLT-20 |
 | MAG-10 | Screenshots per locale + pseudo-locale run (AC tests already live in each item) | green on emulator | PLT-16 |
-| MAG-11 | Icon, store listing en/pt/es, store answers, privacy manifest, perf (8× zoom + filter) | `serenity_tool store` green | PLT-16 |
+| MAG-11 | Icon, store listing en/pt/es, store answers, privacy manifest, `docs/device-protocol.md` (rows below) | `serenity_tool store` green (length and title lint) | PLT-16f |
 | MAG-12 | 1.0.0 RC: DELIGHT checklist, size budget, CHANGELOG, test build | `test-build` APK at 1.0.0 | all |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the `test-build` APK whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| MAG-P1 | Smooth at 8× with a filter (D09) | Read small print at 8× with "High contrast"; no visible stutter; note in `docs/perf.md` | 5 |
+| MAG-P2 | Odd camera (optional) | On an older or cheap phone: zoom caps and focus lock hide cleanly, no error | 5 |
+| MAG-P3 | Quick Settings tile (F11) | Add the tile, tap it from the lock screen and from an app: magnifier opens live | 3 |
+| MAG-P4 | No GPS in shared images | Freeze, share to yourself, check the file's details: no location | 3 |
+| MAG-P5 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 
 1. **Android-first: publish magnifier on Google Play, and on the App Store only if review accepts it?**
-   Recommended: yes. iOS's built-in Magnifier is strong; Android outside Pixels has nothing built in. Building the
-   iOS target costs nothing extra (same code), so we try once and don't fight a 4.2 rejection.
+   Superseded by PLATFORM Q19 / §7.12 (critic CR-03): Google Play only, and no iOS submission unless you ask after
+   the first iOS approvals. iOS's built-in Magnifier is strong; Android outside Pixels has nothing built in.
 2. ~~Applying the filter to shared images: wait for `serenity_image` or write a pixel loop now?~~ Withdrawn: the
    filter is applied on the GPU through `ColorFilter.matrix` and shared as PNG (F10), so there is nothing to wait for
    and no loop to write.

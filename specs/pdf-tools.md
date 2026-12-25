@@ -16,6 +16,8 @@ the PDF engine (PDFium) runs on the phone. The signature is a picture of your ha
 | Launcher name | en "PDF Tools" · pt "Ferramentas PDF" · es "Herramientas PDF" |
 | Store title (≤30) | en "PDF Tools: Merge, Split, Sign" (29) · pt "PDF: Juntar, Dividir, Assinar" (29) · es "PDF: Unir, Dividir, Firmar" |
 | Short description | en "Merge, split, reorder, compress and sign PDFs on your phone. No upload, no ads." |
+| Store positioning | Title, short description and the first screenshots lead with merge, split and sign; "Images to PDF" (F11) appears only further down the full description and later screenshots, because doc-scanner owns "photos to PDF" in store text (critic CR-18, PLATFORM §7.12 per-app identity) |
+| Stores | Google Play, then the App Store as the 9th iOS submission (PLATFORM §7.12: Files/Markup can't split, reorder across files or compress) |
 
 ## 2. Who it's for and the job
 
@@ -78,7 +80,7 @@ loads under `flutter test`, otherwise in the emulator integration job, SE-06).
 | F15 | Visual signature: create | Draw a signature on a `SignaturePad` (finger/stylus, thickness smoothing, Clear, Undo stroke) **or** type a name and pick from 3 bundled OFL handwriting-style fonts (recorded in `assets/ASSETS.yaml`, NOTICE block generated, ARC-14); optional "Remember this signature on this phone" (off by default); saved signatures list with delete (Undo toast) | 1.0 |
 | F16 | Visual signature: place | Choose a page → tap to place → drag to move, corner handle to resize, plus nudge and size buttons (tap alternatives, D30); colour black/blue; "Apply" flattens it into the page as vector strokes; the output page renders with the signature at the placed position (render-compare test) and the page's text is unchanged: `PdfiumEngine.pageText(page)` before and after `stampStrokes` returns the same string (SE-80) | 1.0 |
 | F17 | Signature honesty notice | The place screen shows, every time, a non-blocking line: "This adds a picture of your signature. It is not a certified digital signature." with "Learn more" (Help page explaining the difference and that some institutions require certified signatures); opening a PDF that already carries a digital signature shows "Editing will invalidate the existing digital signature" before the first edit | 1.0 |
-| F18 | Large-file safety | A 300-page, 150 MB fixture merges with another and saves without the app being killed on the reference Android phone (*device*); output is streamed to a file through pdfrx_engine's `saveTo` writer (chunked, cancellable, read in 0.11.0's `pdf_document_save.dart`), not returned as bytes; progress shown, cancellable | 1.0 |
+| F18 | Large-file safety | A 300-page, 150 MB fixture merges with another and saves without the app being killed on an Android phone (*device*: maintainer protocol row PDF-P1, never a done-when; the emulator runs it with 2 GB RAM in PDF-12); output is streamed to a file through pdfrx_engine's `saveTo` writer (chunked, cancellable, read in 0.11.0's `pdf_document_save.dart`), not returned as bytes; progress shown, cancellable | 1.0 |
 | F19 | Document info | Grid header shows file name(s), page count, size; overflow "Document info" lists title, author, producer, creation date, page sizes, encryption, and "Remove document info on save" switch (on by default, removes Title/Author/Subject/Keywords/Creator/Producer and XMP metadata stream) | 1.0 |
 
 ## 5. Out of scope, later, and anti-features
@@ -200,7 +202,7 @@ app-local `QuadEditor`, voice-recorder's trim), ARC-19.
 
 ### 8.3 Third-party packages
 
-App-direct (DECISIONS-round1 #8; `platform.yaml` `app_direct_dependencies: {pdfrx_engine: [pdf-tools],
+App-direct (DECISIONS-round1 #8; `policy.yaml` `app_direct_dependencies: {pdfrx_engine: [pdf-tools],
 pdfium_flutter: [pdf-tools], pdfium_dart: [pdf-tools]}`, versions still pinned in the kit lock through `serenity_versions`):
 
 | Package | Publisher | Licence | GMS/ML Kit/Firebase | Network | Notes |
@@ -260,48 +262,31 @@ ANTI 19 says CI fails on HTTP client dependencies. `http` reaches this app two w
 
 | Option | Cost | Verdict |
 | --- | --- | --- |
-| **A. Documented exception + CI allowlist + banned entry points** | one `platform.yaml` entry and checks we need anyway (PLATFORM SEC-09) | **Proposed** |
+| **A. Documented exception + CI allowlist + banned entry points** | one `policy.yaml` entry and checks we need anyway (PLATFORM SEC-09) | **Proposed** |
 | B. Fork/patch pdfrx_engine to drop `http` | 3 files patched, then a merge on every upstream release (0.x, frequent) for one nightly agent; a fork also falls off the 12-month and verified-publisher checks, and we'd carry PDFium pin updates ourselves (SEC-10) | Fallback only (below) |
 | C. Wait for upstream to make `http` optional | not in our control | Pursued in parallel: one upstream issue/PR proposing `openUri` in a separate library so `http` becomes optional; if merged, drop the exception |
 
-What A means, concretely:
-1. **`platform.yaml`** gains a `network_dependency_exceptions:` entry (PLATFORM §3.1 schema, round 3b): `package: http`, `via: [pdfrx_engine,
-   pdfium_dart]`, `apps: [pdf-tools]`, `importers` (the three known files), `reason`, `adr`, `review_by` (12 months, or the
-   next pdfrx_engine minor); `PdfDocument.openUri`, `pdfDocumentFromUri` and `Pdfrx.createHttpClient` sit in the
-   global `banned_entry_points` list. `serenity_tool check`
-   fails if `http` appears in the lock through any other package, or in any other app's resolved graph. Editing the
-   entry is a code-owner path (DECISIONS-round1 #11).
+What A means, concretely (simplified in the critic round, CR-05b; PLATFORM §3.3):
+1. **`policy.yaml`** gains one `network_dependency_exceptions` entry, `{package: http, apps: [pdf-tools], adr:
+   docs/decisions/0003-http-exception.md}`; `PdfDocument.openUri`, `pdfDocumentFromUri` and `Pdfrx.createHttpClient`
+   sit in the global `banned_entry_points` list. `serenity_tool check` fails if `http` appears in any other app's lock.
 2. **Static checks (policy, every PR):** no file in `lib/` imports `package:http` or `dart:io` `HttpClient`/
    `Socket`/`WebSocket`; only `lib/data/services/pdfium_engine.dart` imports `pdfrx_engine`; none of the banned
    entry points is referenced anywhere in `lib/`.
-3. **Upstream surface check (monthly upgrade, PLT-54, and every kit bump that moves pdfrx_engine):**
-   `serenity_tool` greps the resolved `pdfrx_engine` and `pdfium_dart` sources for (a) `package:http` importers and
-   (b) `dart:io` network classes: `HttpClient`, `HttpClient(`, `Socket`, `RawSocket`, `SecureSocket`, `WebSocket`
-   (SEC-29). Each is a fixed set: (a) must equal the two known runtime files plus the build hook, (b) must stay empty
-   outside the build hook. Any difference fails the check, so a new network path upstream can't arrive silently
-   (lockdiff, PLATFORM SEC-04, labels it for the maintainer's review). This check proves where network code
-   *is*; check 4 proves whether it *ships*.
-4. **Release-build tree-shaking check (SEC-29; PLATFORM PLT-49c, required for any app with a
-   `network_dependency_exceptions` entry):** a separate step in `build-android.yml` runs
-   `flutter build apk --release --target-platform android-arm64 --analyze-size` (its own step, because
-   `--analyze-size` can't share `--split-debug-info` with the release build; exact flags verified in PDF-E0) and
-   fails if the code-size JSON lists any `package:http/` library at all, or any `dart:_http` / `dart:io` HTTP/socket
-   library or class beyond the **control baseline**: what the unmodified template app retains at the same Flutter
-   version (kit's `tree-shake-baseline.json`, recorded in PLATFORM PLT-49c and regenerated in the kit PR that bumps
-   Flutter; round-3 review SE-119, moved to kit in round 4), so code every
-   Flutter release build keeps can't make this check, or PDF-E0, fail for the wrong reason. Dart AOT tree-shaking keeps the same code on iOS and Android here (both use pdfrx_engine's native path, not
-   the web one), so this one Linux check covers the iOS build too. What CI proves is exactly this: **the release
-   build contains no `package:http` code and no HTTP/socket code beyond what a plain Flutter app keeps (it is
-   tree-shaken out), and CI fails if an upgrade changes that.** On top of it,
-   Android release has no `INTERNET` permission (aapt2 permission diff in `build-android.yml`), so even retained
-   code would fail at the OS there; iOS has no such switch and relies on this check.
-5. **Fallback to B** when check 4 fails (some `http` code, or socket code beyond the template baseline, is retained
-   in the release build), when check 3
-   shows a new network importer that can't be shown unreachable, or when either check can't be kept green. That
-   switch is an ADR (`0003-pdfrx-fork.md`) and a maintainer question; nightly runs don't make it. PDF-E0 runs check 4
-   once before any app code, after the same step on the unmodified template app as the control: if `http` is
-   retained beyond that baseline even then, option A's premise is false and the fallback-B ADR
-   goes to the maintainer before PDF-1 starts.
+3. **One-time release-build check, repeated monthly:** PDF-E0 runs
+   `flutter build apk --release --target-platform android-arm64 --analyze-size` (exact flags verified there) and
+   confirms the code-size JSON lists no `package:http/` library; the result goes in the ADR. PLT-54 repeats it
+   monthly and on any kit bump that moves `pdfrx_engine`; a retained `package:http` library opens a `needs-vitor`
+   issue and blocks the next pdf-tools store release, not the night. Dart AOT tree-shaking keeps the same code on
+   iOS and Android here, so the Linux check covers iOS too. Android release also has no `INTERNET` permission
+   (aapt2 diff), so even retained code would fail at the OS there.
+4. **Fallback to B** when check 3 finds `http` code retained: an ADR (`0004-pdfrx-fork.md`) and a maintainer
+   question; nightly runs don't make that switch. If PDF-E0 already finds it, the ADR goes to the maintainer before
+   PDF-1 starts.
+
+The round-3 machinery (`via`, `importers`, `review_by`, the kit `tree-shake-baseline.json` control and a required
+per-PR tree-shaking step) was retired in the critic round as more process than a one-app, unreachable code path
+needs.
 
 ## 9. Risks and unknowns
 
@@ -309,7 +294,8 @@ What A means, concretely:
    (text on that page becomes non-selectable; the UI says so for that page only).
 2. **Memory with big PDFs:** pdfrx_engine 0.11.0's `saveTo` streams chunks to a writer, but its doc comment says
    PDFium finishes encoding before the first chunk, so native peak memory may still be the file size. PDF-E0
-   measures a 150 MB save on the reference phone; if it's killed, `PdfiumEngine` calls `FPDF_SaveAsCopy` with our
+   measures a 150 MB save on the emulator (2 GB RAM image, conservative); a real phone is protocol row PDF-P1; if it's
+   killed, `PdfiumEngine` calls `FPDF_SaveAsCopy` with our
    own `FPDF_FILEWRITE` through `pdfium_dart` (~60 lines).
 3. **Compression honesty:** raster compression wrecks text PDFs. We show the warning every time and recommend
    Medium. True object-level image recompression (keep text, recompress embedded images) isn't available in
@@ -317,9 +303,9 @@ What A means, concretely:
 4. **PDFium build-time download** is a supply-chain point: pinned version + SHA-256 (`pdfium_dart`); CI fails if
    the checksum changes or an archive name contains `-v8` (JavaScript build). PDFium security fixes reach us only
    when `pdfium_dart` bumps its pin: tracked monthly (SEC-10, PLT-54).
-4a. **`http` in the graph:** contained per §8.7. Risk is upstream adding a network path or making existing `http`
-   code reachable from paths we call; the release-build tree-shaking check (§8.7 item 4) fails on the second, the
-   widened surface check (item 3) on the first.
+4a. **`http` in the graph:** contained per §8.7. Risk is upstream making existing `http` code reachable from paths
+   we call; the monthly release-build check (§8.7 item 3) catches it, and the static checks (item 2) stop our own
+   code from calling it.
 5. **Malicious PDFs** (CODE-4): PDFium is the same engine Chrome uses and is fuzzed heavily, but we still: never
    execute JavaScript (non-V8 PDFium archives, checked by name in CI), cap opened file size at 500 MB,
    render on a worker, and catch engine errors per page.
@@ -341,22 +327,31 @@ repo is created when PDF-1 starts (ARC-23).
 | Id | Item | Done when |
 | --- | --- | --- |
 | PDF-K2 | (= PLATFORM PLT-50) kit: `UndoableList` (core), iOS open-in (files); `DocumentPicker` is in core since PLT-9, `DraggableHandle` in ui since PLT-39, `NudgePad` since PLT-22c | tests, goldens |
-| PDF-E0 | Spike (was PLT-49's signature spike): vector stroke stamping through `pdfium_dart`; 150 MB `saveTo` peak memory on the reference phone; whether PDFium loads under host `flutter test` on ubuntu (pinned, cached, no runtime download); the §8.7 item 4 `--analyze-size` step (flags verified) run first on the unmodified template app as the control baseline (round-3 review SE-119; the JSON's `dart:_http`/socket nodes are recorded for PLATFORM PLT-49c's kit `tree-shake-baseline.json`), then on a scratch app that calls `openFile`/`openData`, render, `saveTo` and `loadText` | ADR `0002-pdf-engine.md` with numbers, including the code-size result: no `package:http/` code retained and no `dart:_http`/socket code beyond the template baseline. If more is retained, PDF-E0 ends with the fallback-B ADR (`0003-pdfrx-fork.md`) as a maintainer question, and PDF-1 waits for the answer (SEC-29) |
-| PDF-1 | App from template, `serenity.yaml` (incoming pdf/images, open-with pdf, `haptics: false`), `platform.yaml` `network_dependency_exceptions` + `app_direct_dependencies` entries (code-owner review), fixtures folder + `tool/fixtures/README.md` + ASSETS.yaml | green CI incl. the §8.7 checks and the release-build tree-shaking check (item 4); a scratch commit importing `package:http` turns CI red; a scratch commit calling `Pdfrx.createHttpClient` turns both the policy check and the tree-shaking check red |
+| PDF-E0 | Spike (was PLT-49's signature spike): vector stroke stamping through `pdfium_dart`; 150 MB `saveTo` peak memory on the emulator (2 GB RAM image; a real phone is protocol row PDF-P1); whether PDFium loads under host `flutter test` on ubuntu (pinned, cached, no runtime download); the §8.7 item 3 `--analyze-size` check on a scratch app that calls `openFile`/`openData`, render, `saveTo` and `loadText` | ADR `0002-pdf-engine.md` with numbers, including the code-size result (no `package:http/` library retained) and the ADR `0003-http-exception.md` |
+| PDF-1 | App from template, `serenity.yaml` (incoming pdf/images, open-with pdf, `haptics: false`), `policy.yaml` `network_dependency_exceptions` + `app_direct_dependencies` entries (no review gate before the first store release, PLATFORM §7.11), fixtures folder + `tool/fixtures/README.md` + ASSETS.yaml | green CI incl. the §8.7 static checks; a scratch commit importing `package:http` or calling `Pdfrx.createHttpClient` turns the policy check red |
 | PDF-E1 | `PdfEngine` interface + `PdfiumEngine`: open (500 MB cap, password), render, flags, info, `pageText`, `composeToFile` via `saveTo` (+ own file writer if PDF-E0 says so); `pdfium_port.dart`; `FakePdfEngine` | round-trip tests on fixtures (order, rotation, 300 pages); `pageText` fixture test; port covered by the emulator test |
 | PDF-2 | Domain: Workspace editor, RangeSpec parser, SplitPlan, naming | 100% |
 | PDF-3 | Open + intake + password sheet + session restore (F1, F2, F13, F10 restore part) | F1/F2/F13 AC tests; integration test with encrypted and broken fixtures; `relaunch()` restore test |
-| PDF-4 | Page grid + selection + preview (F3, F4, F14) | F3/F4/F14 AC tests; goldens; 300-page scroll perf logged as a device row |
+| PDF-4 | Page grid + selection + preview (F3, F4, F14) | F3/F4/F14 AC tests; goldens; 300-page scroll perf on the emulator logged (a phone: protocol row PDF-P2) |
 | PDF-5 | Reorder/rotate/delete with undo (F5–F7), bottom bar with More | F5–F7 AC tests through `composeToFile` output; goldens at 320 dp in pt/es |
 | PDF-6 | Merge, extract, split, save incl. save-all-to-folder (F8–F10) | F8–F10 AC tests; output round-trips |
 | PDF-7 | Images to PDF on kit `imagesToPdf` (F11) | F11 AC tests; page count/size tests; EXIF stripped from embedded JPEGs; 100-image cap |
-| PDF-8 | MVP polish: a11y (drag alternatives), supporter slot (`isIdle`), native review of pt/es wording, store listing, pseudo-locale screenshots, session expiry checks | DELIGHT pass; `test-build` APK |
+| PDF-8 | MVP polish: a11y (drag alternatives), supporter slot (`isIdle`), pt/es wording machine-checked (pt review is protocol row PDF-P3), store listing (leads with merge/split/sign, §1), pseudo-locale screenshots, session expiry checks | DELIGHT pass; `test-build` APK |
 | PDF-9 | Signature create (F15) incl. fonts in ASSETS.yaml | F15 AC tests; NOTICE block regenerated |
 | PDF-E2 | (was PLT-51) `PdfiumEngine.stampStrokes` (per PDF-E0) + `rasterCompress` to file + estimate | render-compare tests; `pageText` unchanged after stamping |
 | PDF-10 | Signature place + honesty notices (F16, F17) | F16/F17 AC tests; render-compare test; copy reviewed against §5 |
 | PDF-11a | Compress (F12) | F12 AC tests incl. "not smaller" |
 | PDF-11b | Document info + "Remove document info on save" (F19); export switch "Include saved signatures" | F19 AC test; export without signatures by default |
-| PDF-12 | 1.0 release PR: large-file device check (F18, 150 MB), checklists, store answers | release checklist done; F18 device row logged |
+| PDF-12 | 1.0 release PR: large-file check on the emulator (F18, 150 MB, 2 GB RAM image), checklists, store answers, `docs/device-protocol.md` | release checklist done; F18 emulator result logged |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| PDF-P1 | Big files (F18) | Merge two large PDFs (100+ MB together, any you have or the fixture from the releases page) and save: no crash | 5 |
+| PDF-P2 | Smooth page grid | Open a 300-page PDF, scroll the grid fast | 3 |
+| PDF-P3 | pt wording (optional) | Read the pt screens and store text, especially the signature honesty line | 10 |
+| PDF-P4 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 
@@ -370,12 +365,12 @@ repo is created when PDF-1 starts (ARC-23).
    organize/merge/split/images-to-PDF.
 5. **Ship pdf-tools with `http` in its dependency graph as a documented, CI-checked exception to ANTI 19 (§8.7,
    option A), instead of maintaining a fork of pdfrx_engine?** Recommended: yes. The only importers are the
-   `openUri` download path and a build hook, and the app never references them (CI-checked). CI proves the release
-   build contains no `http` code (tree-shaken), and fails if an upgrade changes that; this covers iOS too. Android
-   release also has no INTERNET permission. The monthly check fails if upstream adds a new `http` importer or any
-   `dart:io` socket/HTTP class. If PDF-E0 finds `http` code retained beyond what a plain Flutter app keeps, this question comes back to you as the fork
-   ADR before PDF-1. A fork would cost a merge on every upstream release for one nightly agent and loses
+   `openUri` download path and a build hook, and the app never references them (policy-checked on every PR). PDF-E0
+   confirms once that the release build contains no `http` code (tree-shaken), and the monthly upgrade repeats it;
+   this covers iOS too. Android release also has no INTERNET permission. If `http` code is ever retained, this
+   question comes back to you as the fork ADR (critic round: one-time + monthly check instead of the round-3 per-PR
+   machinery). A fork would cost a merge on every upstream release for one nightly agent and loses
    verified-publisher and PDFium pin tracking.
 
-Shared questions (supporter prompt, pt/es variants, thin-adapter coverage, gate paths) are asked once in
+Shared questions (supporter prompt, pt/es variants, thin-adapter coverage, repository gates) are asked once in
 DECISIONS-round1, not here.

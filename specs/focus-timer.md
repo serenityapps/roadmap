@@ -1,4 +1,4 @@
-# focus-timer: Focus (pomodoro) timer
+# focus-timer: Focus timer (work and break blocks)
 
 Status: draft v2, 2026-12-25, spec writer. Round-1 findings resolved (log: `reviews/round1/resolution-audio.md`);
 DECISIONS-round1 applied. Follows `specs/_BRIEF.md` and `specs/PLATFORM.md`. Reuses the shared
@@ -8,12 +8,15 @@ timer engine and audio pieces defined in `specs/interval-timer.md` §8.3 (**PLT-
 
 ## 1. Summary
 
-A calm pomodoro timer: focus and break cycles that run correctly with the app closed, a label for what you worked
+A calm focus timer: work and break cycles that run correctly with the app closed, a label for what you worked
 on, and honest stats of your focused time. No login to lose your purchases, no trees to kill, no streak guilt.
 
 - Repo: `focus-timer` · app id `org.serenityapps.focustimer`
 - Display name: en **Focus Timer** · pt **Timer de Foco** · es **Temporizador de Enfoque**
-- Store title (≤30): en "Focus Timer: Pomodoro" · pt "Timer de Foco: Pomodoro" · es "Enfoque: Temporizador Pomodoro"
+- Store title (≤30): en "Focus Timer: Work & Breaks" · pt "Timer de Foco: Pausas" · es "Enfoque: Trabajo y Descansos"
+  (critic CR-17: "Pomodoro Technique" is a registered trademark; "Focus timer" in names and store text, "pomodoro" at
+  most once in the full description and in keywords where the store allows it **(verify registrations)**)
+- Stores: Google Play, then the App Store as the 5th iOS submission (PLATFORM §7.12: Focus modes time nothing)
 
 ## 2. Who it's for and the job
 
@@ -46,7 +49,8 @@ restorable from the store.
 ## 4. Feature list v1.0
 
 ACs are checkable with `FakeClock`, `FakeNotifier`, `FakeAudioEngineFactory` and an in-memory `DatabaseOpener`
-injected through `AppDependencies` (DECISIONS-round1 #7), unless marked *device*. "Relaunch" means `serenity_test`
+injected through `AppDependencies` (DECISIONS-round1 #7), unless marked *device*: a *device* row is a maintainer
+protocol row (§10), never a done-when (critic CR-02). "Relaunch" means `serenity_test`
 `relaunch()`; real process death is the manual "Don't keep activities" release-checklist row.
 
 | # | Feature | Acceptance criterion | Tier |
@@ -55,7 +59,7 @@ injected through `AppDependencies` (DECISIONS-round1 #7), unless marked *device*
 | F2 | **Start / pause / resume / stop**; stop asks nothing but shows an Undo toast (platform accessible timeout; stays while a screen reader is on, DECISIONS-round1 #4). When stopped, tapping the readout opens a `DurationPicker` for the selected phase; the value saves to that phase's setting | Stop during focus at 10:00 elapsed → toast with Undo; Undo restores running at the same position. Stopped on Focus, tap readout, pick 50 → ring shows 50:00 and Settings › Durations shows Focus 50 min | MVP |
 | F3 | **Auto-start**: breaks (default on), next focus (default off) | Breaks-on/focus-off: after a focus block ends, the break starts by itself and the next focus waits for a tap | MVP |
 | F4 | **Exact end alert while backgrounded or killed**: notification with sound at every scheduled boundary | On start, `FakeNotifier.scheduleAt` receives one entry per boundary in the auto-run part of the timeline with `DeliveryTiming.exact` (renamed from `Precision`, SE-02); pause cancels them all; resume reschedules from the new position | MVP |
-| F5 | **Lock-screen countdown (Android)**: ongoing silent notification with a counting-down chronometer while a segment runs; it removes itself at the segment end even if the app was killed | Notification content has `usesChronometer: true`, `chronometerCountDown: true`, `when` = segment end and `timeoutAfter` = remaining ms of the segment; removed on pause/stop; *device*: kill mid-segment → no stale or negative chronometer after the boundary | MVP |
+| F5 | **Lock-screen countdown (Android)**: ongoing silent notification with a counting-down chronometer while a segment runs; it removes itself at the segment end even if the app was killed | Notification content has `usesChronometer: true`, `chronometerCountDown: true`, `when` = segment end and `timeoutAfter` = remaining ms of the segment; removed on pause/stop; *device* (protocol row FOC-P1): kill mid-segment → no stale or negative chronometer after the boundary | MVP |
 | F6 | **Foreground end cue**: chime (`SerenitySounds.chime`) + `Haptics.success()` (core Haptics switch) when the app is visible | Boundary while foregrounded plays chime once and posts no notification; with core Haptics off no haptic | MVP |
 | F7 | **+1 min** during focus; **skip** break; **skip** focus (counts as stopped early) | +1 min on 0:30 left → 1:30 left and the end notification moves by 60 s | 1.0 |
 | F8 | **Labels**: pick for the current block (chip on the timer screen); create, rename, colour (swatch + name), reorder, delete with Undo | Created label persists across restart; deleting a used label keeps its sessions as "No label" and offers Undo | MVP (pick/create), 1.0 (manage) |
@@ -220,7 +224,7 @@ Outside → the import is refused whole.
 | R1 | Play rejects the `USE_EXACT_ALARM` declaration | Fallback in §7 row 2; decision is PLATFORM Q5 |
 | R2 | PLATFORM's `NotifyContent` doesn't list Android chronometer / `when` / `timeoutAfter` / visibility / public version, or iOS interruption level | Add those optional fields to `NotifyContent` in PLT-35 (chronometer, visibility and level accepted in PLATFORM round 2; `timeoutAfter` requested in round 1, SE-59) |
 | R3 | iOS kills or suspends the app: no lock-screen countdown without a Live Activity | Accept for 1.0; end alerts still exact; Live Activity in "later" |
-| R4 | OEM battery savers delaying alarms (exact alarms are usually honoured) | *device* test on the reference phone: 10 boundaries with app killed, max delay logged in `docs/perf.md` |
+| R4 | OEM battery savers delaying alarms (exact alarms are usually honoured) | emulator test with the app killed and `dumpsys deviceidle force-idle` (10 boundaries, delay logged); a real phone is protocol row FOC-P1 |
 | R5 | Double logging or missed logging across kills | Deterministic ids + reconcile tests (F10) |
 | R6 | iOS 64-pending limit with other notifications | ≤16 boundaries per timeline, far below 64 |
 
@@ -240,7 +244,7 @@ tests for its own ACs (DECISIONS-round1 #6); FOC-12 only reviews wording and tak
 | FOC-2 | Domain: `CycleConfig`, `CyclePlanner`, `FocusStats` mapping onto `serenity_time` days (week start per region) | 100% domain coverage incl. DST/tz fixtures and the six week-start locales of F11 |
 | FOC-3 | `FocusRun` use case on fakes: SegmentClock, alert scheduling, UUID timeline ids, idempotent logging, restore (F2–F4, F9, F10) | Use-case tests incl. `relaunch()` across 2 boundaries and log-at-boundary-then-restore = one row |
 | FOC-4 | Timer screen (F1, F2 incl. tap-readout picker, F6, F17) + first-Start notification permission flow | Goldens (incl. 2× text pt for the phase control fallback); a11y; integration test cold start → Start in 1 tap |
-| FOC-5 | Notifications: 4+1 channels, exact boundary alerts, Android chronometer with `timeoutAfter`, iOS levels (F4, F5, F15) | Integration test on `FakeNotifier`; *device* killed-app test logged (no stale chronometer) |
+| FOC-5 | Notifications: 4+1 channels, exact boundary alerts, Android chronometer with `timeoutAfter`, iOS levels (F4, F5, F15) | Integration test on `FakeNotifier`; emulator killed-app test (no stale chronometer after `timeoutAfter`); real phone: protocol row FOC-P1 |
 | FOC-6 | Labels: picker sheet + create (F8 MVP); DB schema v1 + harness fixture | Restart persistence test |
 | FOC-7 | Stats: Today + Week (F11) | Fixture-based widget + golden tests |
 | — | **MVP done**: test build to maintainer | |
@@ -248,7 +252,15 @@ tests for its own ACs (DECISIONS-round1 #6); FOC-12 only reviews wording and tak
 | FOC-9 | Labels management with `ReorderList` / `SwatchPicker` (F8 1.0) | Delete-with-Undo test |
 | FOC-10 | Stats by label (F12) + History (F13) | Fixture tests; Undo test |
 | FOC-11 | Export/import JSON + CSV (F14); time-change tests (F18) | Round-trip test; CSV header test |
-| FOC-12 | Store listing, screenshots, `store-answers.md` (incl. exact-alarm declaration text), icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0 |
+| FOC-12 | Store listing (titles above; "pomodoro" at most once in the description), screenshots, `store-answers.md` (incl. exact-alarm declaration text), `docs/device-protocol.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0 |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| FOC-P1 | Alerts with the app closed (F4, F5) | Start a 5-min focus, swipe the app away, lock the phone: the boundary alert rings on time (note the delay); the lock-screen countdown disappears at the end | 10 (passive) |
+| FOC-P2 | Notification taps | Tap each alert from the shade: opens the right screen | 3 |
+| FOC-P3 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 

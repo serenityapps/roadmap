@@ -1,22 +1,24 @@
 # PLATFORM.md: the shared platform for all 20 serenityapps
 
-Status: draft v3b (round 3b, app requests), 2026-12-25, by the software-architect role. Final word on shared code,
+Status: draft v4 (critic round), 2026-12-25, by the software-architect role. Final word on shared code,
 versions and CI (supersedes the "tentative" platform notes in `_BRIEF.md`). App specs name the shared APIs they use
 from here; where an app spec needs something this file doesn't have, the app spec says so and this file gets a PLT item.
 Round 2 reconciled the 20 app specs' requests ("Change log, round 2"). Round 3 resolves the round-1 expert reviews
 (`reviews/round1/`) and applies `reviews/round1/DECISIONS-round1.md`; every change is in "Change log, round 3" at the
 end and, per finding, in `reviews/round1/resolution-PLATFORM.md`. Round 3b answers the four app groups' "Requests
 for PLATFORM" from the same round ("Change log, round 3b" at the end; per request in
-`reviews/round1/resolution-PLATFORM-3b.md`). **PLT ids are never renumbered**: items split in
-round 3 keep their id with a letter suffix (PLT-9a…9d), so app specs' references stay valid.
+`reviews/round1/resolution-PLATFORM-3b.md`). The critic round (`reviews/critic/`) cut the supply-chain machinery,
+removed gates before the first store release, moved device checks to a maintainer protocol and added the store plan
+(§7.12); the round 2–4 change logs moved to `specs/PLATFORM-history.md`. **PLT ids are never renumbered**: items split
+in round 3 keep their id with a letter suffix (PLT-9a…9d), and cut items keep theirs marked "retired (critic)".
 
 Facts checked on 2026-12-25 are linked. Package versions, publishers and licences come from the pub.dev API
 (`/api/packages/<name>`, `/publisher`, `/score`) on that date; plugin manifest permissions come from reading each
 plugin's `android/src/main/AndroidManifest.xml` in its pub.dev archive. Things not verified are marked **(verify)**.
 
 Contents: 1 repo map · 2 capability packages · 3 one version set · 4 workflows · 5 design system ·
-6 app template · 7 shared policies · 8 plan items · 9 questions · 10 gh commands · not verified · change log, round 2 ·
-change log, round 3 · change log, round 3b.
+6 app template · 7 shared policies (7.12 store release plan) · 8 plan items · 9 questions · 10 gh commands ·
+not verified · change log, critic round.
 
 ---
 
@@ -38,12 +40,13 @@ serenityapps/
   kit/                         # NEW. pub workspace, lockstep version (0.3.0 at migration)
     pubspec.yaml               # workspace root: lists packages/*
     pubspec.lock               # THE org-wide version set (one resolution of everything below)
-    platform.yaml              # Flutter/Dart/Android/iOS versions, workflows SHA, app allowlist
-    apps.yaml                  # app repos that receive platform bump PRs: {repo, state: building | released}, no SHA (ARC-72)
+    platform.yaml              # Flutter/Dart/Android/iOS versions, workflows SHA
+    policy.yaml                # allowlists, banned entry points, forbidden lists, exceptions (critic round, §3.1)
+    apps.yaml                  # app repos in the agent's weekly kit-bump sweep: {repo, state: building | released} (ARC-72)
     CHANGELOG.md               # one changelog, sections per package, "Migration" and "Format changes" notes
-    .github/CODEOWNERS         # maintainer owns the gate paths (§7.11)
     docs/decisions/            # kit ADRs 0001–0007 (§8 PLT-2)
-    docs/device-checks.md      # what stays manual, run once per kit minor (PLT-55)
+    docs/device-checks.md      # maintainer protocol rows for kit native code (CR-02, PLT-55)
+                               # (.github/CODEOWNERS only from the first store release, §7.11)
     packages/
       serenity_time/           # foundation, pure Dart: Clock, SegmentClock, DayKey/DailySeries, Recurrence
       serenity_text/           # foundation, pure Dart: number parse/format, search folding, CSV, URL inspection
@@ -65,13 +68,7 @@ serenityapps/
       serenity_homewidget/     # home-screen widget data bridge
       serenity_versions/       # resolution probe: lists app-only third-party deps (no code)
     catalog/                   # component catalog app (workspace member, never shipped); also the kit's
-                               # integration-test host for native code (PLT-55)
-    native-probe/              # build-only app (never run or shipped), a workspace member resolving from the kit lock;
-                               # generated pubspec lists every packages/* member and every app_direct_dependencies
-                               # plugin; android/ and ios/ written by sync; native-deps builds it (§3.3, round 4)
-    native-deps.lock           # committed resolved native list of native-probe (§3.3, round-3 review SE-118)
-    tree-shake-baseline.json   # {flutter, retained}: what the unmodified template keeps of dart:_http/socket code,
-                               # regenerated in the PR that bumps platform.flutter (§3.3, §4, round 4)
+                               # integration-test host for native code (PLT-55) and the forbidden-native grep target
   workflows/                   # reusable workflows only (exists)
   app-template/                # template repo (exists, already `is_template: true`)
   roadmap/  .github/           # unchanged
@@ -135,8 +132,8 @@ test file that imports every `serenity_*` library plus `package:flutter/widgets.
 
 0. **PLT-3a (round 3, before anything else):** the converter test APK ships from today's repos on their current pins
    (`build-android.yml` + `test-release.yml` called from units), as asked on Dec 24. The migration reuses both files.
-1. **Maintainer:** create `kit` (PLT-1a, command in §10), ~2 minutes. The platform bot (PLT-1b, §3.5) is needed only
-   by PLT-15's fan-out; the repo rules and environments (PLT-1c, §3.6) before the policy tool lands (PLT-4a).
+1. **Maintainer:** run `scripts/create-repos.sh` (PLT-1a/1c, §10), ~5 minutes: it creates `kit` and the app repos
+   and applies the ruleset and `release` environments (§3.6). No bot (critic round).
 2. **PLT-2:** import history: `git subtree add --prefix=packages/serenity_ui https://github.com/serenityapps/design-system main`,
    same for `app-core` → `packages/serenity_core`. Add the workspace root, switch `serenity_core`'s
    `serenity_ui` dependency to `path: ../serenity_ui`, set every package to `version: 0.3.0`,
@@ -144,7 +141,7 @@ test file that imports every `serenity_*` library plus `package:flutter/widgets.
 3. **PLT-3/4:** kit CI through `workflows`; `serenity_tool check` exists.
 4. **PLT-5:** units and app-template switch to kit git dependencies at one SHA (fixes G2 for good).
    Backlog items that targeted `ds`/`core` (G2, G6, G4, B1–B4, B10) now target `kit`.
-5. **Maintainer:** archive the old repos (§10). Archived repos stay readable, so any old SHA still resolves.
+5. **Maintainer:** archive the old repos (§10, PLT-7, before compass). Archived repos stay readable, so any old SHA still resolves.
    Before archiving, PLT-5 adds a README line "Moved to serenityapps/kit/packages/…".
 6. Remove `SHARED_PINS.md` from ENGINEERING §13.2 in favour of "the kit SHA is the `ref` of the `serenity_*`
    dependencies in the app's own `pubspec.yaml` (the single record): the latest kit release for released apps, any
@@ -157,7 +154,7 @@ test file that imports every `serenity_*` library plus `package:flutter/widgets.
 ## 2. Capability packages
 
 Rule: a capability package exists only if 2+ approved apps use it, and it wraps plugins so apps never import those
-plugins directly. Plugins that only one app needs go in that app (listed in `platform.yaml` `app_direct_dependencies`
+plugins directly. Plugins that only one app needs go in that app (listed in `policy.yaml` `app_direct_dependencies`
 and in `serenity_versions` so they're still part of the one version set). Each package exports one library
 `lib/serenity_<x>.dart`, plus `lib/testing.dart` with fakes of its interfaces (ENGINEERING §3 amended: a second,
 test-only library is allowed). Every fallible call returns `Result<T>`; streams are broadcast and closed by
@@ -264,7 +261,7 @@ App-only plugins (in `serenity_versions`, not wrapped):
 | --- | --- | --- | --- | --- | --- |
 | [flutter_foreground_task](https://pub.dev/packages/flutter_foreground_task) | 11.0.3 (2026-09-07) | pravera.me | MIT | Supports Android 14 `microphone` type. Its manifest adds FOREGROUND_SERVICE, WAKE_LOCK, **RECEIVE_BOOT_COMPLETED**, POST_NOTIFICATIONS and an exported `RebootReceiver` plus a `RestartReceiver` → voice-recorder removes RECEIVE_BOOT_COMPLETED and both receivers with `serenity.yaml android.remove` (round 3b, §6). | voice-recorder |
 | [local_auth](https://pub.dev/packages/local_auth) (+ local_auth_android 2.4.0) | 3.0.4 (2026-12-15) | flutter.dev | BSD-3 | system biometrics/PIN for the app lock; adds `USE_BIOMETRIC`; needs `MainActivity : FlutterFragmentActivity` (sync, §6) | meds |
-| [pdfrx_engine](https://pub.dev/packages/pdfrx_engine) + [pdfium_flutter](https://pub.dev/packages/pdfium_flutter) / [pdfium_dart](https://pub.dev/packages/pdfium_dart) | 0.11.0 (2026-12-25) / 0.4.4 (2026-11-17) / 0.4.5 (2026-12-21) | espresso3389.jp | MIT; PDFium BSD-3 **(verify)** | **Round 3: moved out of kit (one user).** PDFium engine behind pdf-tools' own `PdfEngine` (open, render, page text, compose to file, stamp, raster compress). `pdfrx_engine` depends on `http` for `openUri` only; never referenced by our code (policy-checked) and tree-shaken out of release builds (CI-checked, PLT-49c, round-2 review SEC-29); Android release builds also have no INTERNET permission; `openUri` is a banned entry point (§3.2). **Round 3b: pdf-tools chose option A** (documented exception, not a fork; pdf-tools §8.7): `http` arrives through `pdfrx_engine` (runtime, 2 files, unused paths) and `pdfium_dart` (build hook only) and is allowed for pdf-tools alone by the `network_dependency_exceptions` entry in §3.1, with the upstream importer-set check (PLT-49c, PLT-54). PDFium binaries are downloaded at build time (Android: bblanchon/pdfium-binaries, checked by `verifyPdfiumArchive`; iOS: XCFramework via SwiftPM with a pinned checksum); pinned to `chromium/8125` non-V8 archives | pdf-tools |
+| [pdfrx_engine](https://pub.dev/packages/pdfrx_engine) + [pdfium_flutter](https://pub.dev/packages/pdfium_flutter) / [pdfium_dart](https://pub.dev/packages/pdfium_dart) | 0.11.0 (2026-12-25) / 0.4.4 (2026-11-17) / 0.4.5 (2026-12-21) | espresso3389.jp | MIT; PDFium BSD-3 **(verify)** | **Round 3: moved out of kit (one user).** PDFium engine behind pdf-tools' own `PdfEngine` (open, render, page text, compose to file, stamp, raster compress). `pdfrx_engine` depends on `http` for `openUri` only; never referenced by our code (`openUri` is a banned entry point, §3.1) and confirmed absent from the release build by a one-time `--analyze-size` check in PDF-E0, repeated monthly in PLT-54; Android release builds also have no INTERNET permission. pdf-tools records this in an ADR and one `policy.yaml` `network_dependency_exceptions` entry (critic round, §3.3; round 3b chose this over a fork, pdf-tools §8.7). PDFium binaries are downloaded at build time (Android: bblanchon/pdfium-binaries, checked by `verifyPdfiumArchive`; iOS: XCFramework via SwiftPM with a pinned checksum); pinned to `chromium/8125` non-V8 archives | pdf-tools |
 | [just_audio](https://pub.dev/packages/just_audio) | 0.10.6 (2026-06-29) | ryanheise.com | Apache-2.0/MIT | **Conditional:** added to the allowlist only by the VR-0 ADR PR if SoLoud fails as a long-file player (memory or pitch). It then implements kit's `FilePlayer` inside voice-recorder. 12-month rule turns in June 2027: watch | voice-recorder |
 
 Rejected: `mobile_scanner` (ML Kit on Android), `zxing2` (last release 2025-06-06, fails the 12-month rule),
@@ -285,9 +282,9 @@ workspaces).
 
 ### 2.2.1 Plugin risk register (round 3)
 
-"12-month" = the date §13.1's rule fails if no new release appears. `serenity_tool deps-health` (scheduled kit job,
-PLT-15c) reads pub.dev metadata weekly, warns at 10 months and opens an issue at 11 months, so a replacement is planned
-before a plugin ages out of every app at once.
+"12-month" = the date §13.1's rule fails if no new release appears. PLT-54's monthly run reads these dates and opens
+an issue for any plugin past 10 months, so a replacement is planned before a plugin ages out of every app at once (the
+scheduled `deps-health` job is deferred until 3+ apps are in a store, critic round).
 
 | Plugin | Apps | Owner | 12-month | Exit plan |
 | --- | --- | --- | --- | --- |
@@ -522,7 +519,8 @@ class UrlInspector {                        // pure; never resolves or fetches a
   debug and in a widget test.
 - Supporter: `SupporterStore` + `InAppPurchaseSupporterStore`, `SupportPromptPolicy` (§7.5), and `SupportPromptSlot`
   (round 3, ARC-18): the widget that decides when the card shows, in the app's declared slot. The presentational
-  `SupportCard({required String price, onSupport, onRate, onDismiss})` is owned by `serenity_ui`.
+  `SupportCard({required String price, onSupport, VoidCallback? onRate, onDismiss})` is owned by `serenity_ui`; core
+  passes `onRate: null` on iOS, which hides the Rate button (critic CR-04, §7.5).
 - Links: `SafeLauncher.open(Uri u, {bool untrusted = false, Set<String> allowedSchemes = defaultSchemes, bool
   confirmed = false})`, policy in §7.7; `StoreLinks`.
 - Device: `ScreenAwake` (wakelock_plus; `keepOnWhile(Listenable)`), `Haptics` (`selection()`, `success()`,
@@ -597,7 +595,7 @@ abstract interface class CameraSession {
 // testing.dart: FakeCameraService / FakeCameraSession(fixture: ImageProvider, frames: [...], script: busy | noTorch | noZoom | fails)
 ```
 Wraps `camera` with audio disabled. Captures carry no location EXIF: camera apps hold no location permission, so the
-platform writes none (checked on both reference phones when PLT-22 lands; doc-scanner and image-resizer also run
+platform writes none (checked on the emulator in PLT-22b and on real phones in the maintainer protocol; doc-scanner and image-resizer also run
 `stripMetadata` on export). Magnifier filters stay in magnifier; overlays are in `serenity_ui`.
 
 **`serenity_barcode`** (new, round 2). Users: qr, bill-split.
@@ -912,9 +910,9 @@ transitives (`flutter_driver`'s `webdriver`, `sync_http`…) are in the kit lock
 **`serenity_tool`** (dev CLI, pure Dart). Commands: `check` (platform + policy + l10n + store metadata + assets; one
 entry point for CI), `sync --kit <sha>` (§3.3, §6), `policy` (ENGINEERING §13.4, incl. the layer rules and name-clash
 rule of §1, the network-API scan of §3.2, the time-source and pref-key rules), `store` (§7.6), `icons`,
-`each <cmd> [--changed]` (kit only), `new-app <id>` (§6). Round 3 adds: `assets` (§6 `ASSETS.yaml`, ARC-14),
-`affected --from <sha> --to <sha>` (ARC-02), `lockdiff` (SEC-04), `outdated --min-age 7d` (scheduled bump PR,
-SEC-04/ARC-24), `deps-health` (§2.2.1), `migrate --from X.Y` (codemods, §3.3).
+`each <cmd> [--changed]` (kit only), `new-app <id>` (§6), `assets` (§6 `ASSETS.yaml`, ARC-14), `kit-ancestry`
+(local twin of the CI step, §3.2). The critic round dropped `affected`, `lockdiff`, `outdated`, `deps-health`,
+`migrate`, `native-deps` and `tree-shake-baseline` (§3.3).
 
 ---
 
@@ -931,75 +929,43 @@ SEC-04/ARC-24), `deps-health` (§2.2.1), `migrate --from X.Y` (codemods, §3.3).
 | Android build versions | `platform.yaml` `android:` — compileSdk 36, targetSdk 36, minSdk 24, NDK 28.2.13676358 (Flutter 3.50.4's `FlutterExtension.kt` defaults), AGP 9.3.1, Kotlin plugin 2.4.20, Gradle 9.5.0 (today's units values) |
 | iOS deployment target | `platform.yaml` `ios.deployment_target: "15.0"` (Flutter 3.50.4 template default; all chosen plugins need ≤13.0) |
 | Reusable workflows | `platform.yaml` `workflows_sha` |
+| What may ship (critic round) | `kit/policy.yaml`: allowlists, banned entry points, forbidden lists, exceptions; the only kit file code-owned after the first store release (§7.11) |
 
 ```yaml
-# kit/platform.yaml
+# kit/platform.yaml: versions only
 platform: 0.3.0                 # = version of every kit package
 flutter: 3.50.4
 dart_sdk: ^3.14.0
-workflows_sha: <40-char sha>    # workflows v?
+workflows_sha: <40-char sha>
 android: {compile_sdk: 36, target_sdk: 36, min_sdk: 24, ndk: 28.2.13676358, agp: 9.3.1, kotlin: 2.4.20, gradle: 9.5.0}
 ios: {deployment_target: "15.0"}
+```
+
+```yaml
+# kit/policy.yaml: what may ship (critic round; was part of platform.yaml)
 app_direct_dependencies:        # third-party packages an app may list itself; version still from kit/pubspec.lock
   intl: all
   flutter_foreground_task: [voice-recorder]
   local_auth: [meds]
-  pdfrx_engine: [pdf-tools]     # round 3 (ARC-10): PDFium engine moved out of kit; `pdf` is now in serenity_pdf
+  pdfrx_engine: [pdf-tools]     # round 3 (ARC-10): PDFium engine moved out of kit; `pdf` is in serenity_pdf
   pdfium_flutter: [pdf-tools]
-  pdfium_dart: [pdf-tools]      # round 3b: raw bindings for stroke stamping if PDF-E0 needs them
+  pdfium_dart: [pdf-tools]      # raw bindings for stroke stamping if PDF-E0 needs them
   # just_audio: [voice-recorder]  # added only by the VR-0 ADR PR if SoLoud fails as the file player (§2.3)
-app_direct_dev_dependencies:    # round 3 (ARC-04)
-  very_good_analysis: all
-  integration_test: all         # SDK package
+app_direct_dev_dependencies: {very_good_analysis: all, integration_test: all}
 foundation_allowlist: [intl, timezone, meta]   # the only packages serenity_time/serenity_text may depend on
 override_exceptions: []         # {app, package, reason, issue, expires: 2027-02-01}; empty by default
-network_dependency_exceptions:  # round 3 (SEC-09, ANTI 19); round 3b: pdf-tools chose option A (its §8.7). Empty
-                                #   until PDF-1 adds this entry (gate path, code-owner review):
-#  - package: http
-#    via: [pdfrx_engine, pdfium_dart]   # the only packages through which `http` may enter the lock
-#    apps: [pdf-tools]                  # any other app whose resolved graph contains `http` fails `check`
-#    importers:                         # PLT-49c/PLT-54: the resolved sources' `package:http` importers must equal this;
-#                                       #   `dart:io` HttpClient/Socket/RawSocket/SecureSocket/WebSocket uses in `via` sources
-#                                       #   must stay empty outside the build hook (round-2 review SEC-29)
-#      - pdfrx_engine/lib/src/pdfrx.dart
-#      - pdfrx_engine/lib/src/native/pdf_file_cache.dart
-#      - pdfium_dart/lib/src/proxy_http_client.dart   # build hook only
-#    reason: "openUri download path and build-time PDFium download; tree-shaken out of release builds (CI-checked, PLT-49c)"
-#    adr: <pdf-tools ADR written in PDF-1>
-#    review_by: 2027-12-25              # 12 months, or the next pdfrx_engine minor, whichever is first
-banned_entry_points:            # round 3 (SEC-09): never called anywhere; policy greps Dart for them
-  pdfrx_engine: [openUri, PdfDocument.openUri, pdfDocumentFromUri, Pdfrx.createHttpClient]   # round 3b: +2 (camera 2)
+network_dependency_exceptions: [] # {package, apps, adr}; PDF-1 adds {package: http, apps: [pdf-tools],
+                                  #   adr: docs/decisions/<n>-pdfium-http.md} (critic round: no via/importers/review_by)
+banned_entry_points:            # never called anywhere; policy greps Dart for them (SEC-09)
+  pdfrx_engine: [openUri, PdfDocument.openUri, pdfDocumentFromUri, Pdfrx.createHttpClient]
   flutter_zxing: [readBarcodeImageUrl]
   flutter_soloud: [loadUrl]
-bump_min_age_days: 7            # round 3 (SEC-04): a new upstream version is picked up only after 7 days
-android_app_dependencies:       # round-2 review SEC-30: the only entries sync writes into an app's
-                                #   android/app/build.gradle.kts dependencies {} block (the block is otherwise empty).
-                                # Round-3 review ARC-74/SE-116: every entry has a required `when:` that sync evaluates
-                                #   from data, one of {plugin: <pub package in the app's resolved dependency closure>},
-                                #   {serenity_yaml: <boolean key path>} or {apps: [<app ids>]}; `check` fails on an entry
-                                #   without one. `compile_options` (optional) is written into the managed SDK block's
-                                #   compileOptions under the same `when`.
-  - dep: 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:<pinned>")'
-    when: {plugin: flutter_local_notifications}   # derived: brought only by serenity_notify, so = apps whose
-                                                  #   `capabilities` contain `notify` (focus-timer, habits, water, meds)
-    compile_options: {isCoreLibraryDesugaringEnabled: true}
-  - dep: 'testImplementation("junit:junit:<pinned>")'
-    when: {serenity_yaml: tests.android_unit}     # derived: apps with tests.android_unit: true
-# - dep: 'implementation("androidx.<lib>:<artifact>:<pinned>")'   # shape for app-owned Kotlin/Swift native deps
-#   when: {apps: [steps]}                         #   (none today: steps uses only androidx.core from the embedding)
-forbidden_native_groups:        # SEC-30, ENGINEERING §13.1/§13.4: build-android fails if releaseRuntimeClasspath has any
-  android: [com.google.android.gms, com.google.firebase, com.google.mlkit, "com.google.android.play:core*",
-            "com.crashlytics*", com.google.android.datatransport, com.appsflyer, com.adjust, com.amplitude,
-            com.mixpanel, io.sentry, com.facebook]   # play billing (com.android.billingclient) stays allowed
-  ios: [Firebase*, GoogleMLKit*, MLKit*, GoogleUtilities, GoogleAppMeasurement, GoogleDataTransport, FBSDK*,
-        AppsFlyer*, Adjust*, Amplitude*, Mixpanel*, Sentry*]   # matched over Podfile.lock and Package.resolved
-forbidden_native_exceptions: [] # round-3 review hand-off: {artifact: group:name, via: <the allowed artifact that pulls it>,
-                                #   action: exclude | allow, apps, reason, review_by}; empty; added only if PLT-13b finds
-                                #   the Play Billing Library pulling a forbidden artifact (§3.3 "Play Billing"). exclude →
-                                #   sync writes configurations.all { exclude(...) } into the managed Gradle block (apps and
-                                #   native-probe); allow → the forbidden check lets that one artifact through for `apps`
-                                #   only where every path to it in the resolved graph goes through `via` (round 4);
-                                #   past review_by → red
+forbidden_native:               # critic round (CR-05a): grepped in build-android / build-ios (§3.3)
+  android: [com.google.android.gms, com.google.firebase, com.google.mlkit, com.google.android.datatransport,
+            "com.google.android.play:core", com.crashlytics, com.appsflyer, com.adjust, com.amplitude, com.mixpanel,
+            io.sentry, com.facebook]   # Play Billing (com.android.billingclient) stays allowed
+  ios: [Firebase, GoogleMLKit, MLKit, GoogleUtilities, GoogleAppMeasurement, GoogleDataTransport, FBSDK, AppsFlyer,
+        Adjust, Amplitude, Mixpanel, Sentry]   # matched over Podfile.lock and Package.resolved
 ```
 
 Dart has no BOM. Three mechanisms replace it:
@@ -1014,186 +980,108 @@ Dart has no BOM. Three mechanisms replace it:
 ### 3.2 The CI check (`serenity_tool check`, platform part), offline
 
 It finds the kit checkout through `.dart_tool/package_config.json` (pub has already fetched it at the pinned SHA)
-and reads `platform.yaml` and `pubspec.lock` from there. It fails when:
+and reads `platform.yaml`, `policy.yaml` and `pubspec.lock` from there. It fails when:
 - `environment.flutter` ≠ `platform.flutter` or `sdk` ≠ `platform.dart_sdk`;
 - `serenity_*` refs differ from each other, don't point at `github.com/serenityapps/kit`, or aren't a full 40-char SHA
-  (whether that SHA is on kit `main` is the online ancestry step below, round-3 review SEC-31);
+  (whether that SHA is on kit `main` is the online ancestry step below);
 - a package in the app lock has a different version or source than in the kit lock;
 - the app lock contains a third-party package absent from the kit lock ("add it to `serenity_versions` first");
-- a direct dependency is not Flutter SDK, `serenity_*` or allowlisted for this app;
+- a direct dependency or dev dependency is not Flutter SDK, `serenity_*` or allowlisted for this app;
 - any `uses: serenityapps/workflows/...@<ref>` differs from `workflows_sha`;
 - managed files differ from what `sync` would write (§6);
 - `dependency_overrides` exist without a live `override_exceptions` entry (expired → red);
-- (round 3) a direct dev dependency is not SDK, `serenity_*` or in `app_direct_dev_dependencies` for this app;
-- (round 3) the forbidden-package and licence checks fail on **any** package in the app lock, transitives included
-  (only `network_dependency_exceptions` entries, per app, are allowed through);
-- (round 3b) a `network_dependency_exceptions` package reaches the app's lock through a package not in `via`, or is
-  in the lock of an app not in `apps`, or its entry is past `review_by` (red, like an expired override);
-- (round-2 review SEC-29) for an app with a `network_dependency_exceptions` entry, the upstream surface check (run in
-  PLT-54 and on any kit bump that moves a `via` package) finds a `package:http` importer outside `importers`, or a
-  `dart:io` `HttpClient`, `HttpClient(`, `Socket`, `RawSocket`, `SecureSocket` or `WebSocket` use in a `via` package
-  outside its build hook. Whether that code ships is proven separately by the release-build tree-shaking step in
-  `build-android.yml` (§4);
-- (round 3, SEC-09) Dart in kit or app `lib/` references `dart:io` `HttpClient`/`Socket`/`WebSocket`,
-  `package:http`, or a `banned_entry_points` name, unless `serenity.yaml network: true`;
-- (round 3, ARC-12) a permission in `serenity.yaml permissions` is one that another key already derives (§6), or
-  `ios.background_modes` repeats `audio.background`;
-- (round 3, ARC-14) a file under `assets/` or `testing/fixtures/` has no `ASSETS.yaml` entry, a hash differs, a
-  licence is outside §13.3, or the NOTICE assets block differs from the generated one;
-- (round 3, SEC-06) `PrivacyInfo.xcprivacy` differs from what the capability table generates (§6);
-- (round-2 review SEC-30) the app's `android/app/build.gradle.kts` `dependencies {}` block or its SDK block's
-  `compileOptions` differ from what `sync` writes (§6: the `android_app_dependencies` entries whose `when` matches this
-  app, round-3 review ARC-74);
-- (round-3 review SE-117, iOS side is check-only) `ios/Runner.xcodeproj/project.pbxproj` has any
-  `XCRemoteSwiftPackageReference`, or any `XCLocalSwiftPackageReference` whose path isn't Flutter's generated
-  `FlutterGeneratedPluginSwiftPackage`. `sync` never writes the pbxproj; a red check is fixed by reverting the edit by
-  hand (Xcode or `git checkout`);
-- (round-3 review ARC-74) a `platform.yaml` `android_app_dependencies` entry has no `when`, or a `when` other than
-  `plugin`, `serenity_yaml` or `apps` (run in kit and in every app, since both read `platform.yaml`).
+- the forbidden-package and licence checks fail on **any** package in the app lock, transitives included, or a
+  `network_dependency_exceptions` package is in the lock of an app not in its `apps`;
+- Dart in kit or app `lib/` references `dart:io` `HttpClient`/`Socket`/`WebSocket`, `package:http`, or a
+  `banned_entry_points` name, unless `serenity.yaml network: true` (SEC-09);
+- a permission in `serenity.yaml permissions` is one that another key already derives (§6), or
+  `ios.background_modes` repeats `audio.background` (ARC-12);
+- a file under `assets/` or `testing/fixtures/` has no `ASSETS.yaml` entry, a hash differs, a licence is outside
+  §13.3, or the NOTICE assets block differs from the generated one (ARC-14);
+- `PrivacyInfo.xcprivacy` differs from what the capability table generates (§6, SEC-06).
 
-**Kit ancestry step (round-3 review SEC-31; round 4: runs no kit code), the one online check.** It is an inline
-step of the workflows repo's `ci.yml` (`kind: app`), required in every app and in app-template, and it runs **before
-`flutter pub get`**, using bash, git and the runner's `yq` only: no Dart, no `serenity_tool`, no kit checkout. A step
-that ran the pinned kit's own tool would let a never-merged kit commit approve itself by patching that tool, and the
-workflows repo is wholly a gate path that apps pin by SHA under `.github/**`, so neither an app PR nor a kit PR can
-change this step. Under `set -euo pipefail` it:
-1. reads every `serenity_*` dependency's git `ref` from `pubspec.yaml` and every `serenity_*` `resolved-ref` from
-   `pubspec.lock`, and fails unless there is at least one of each and all of them are one identical 40-char lowercase
-   hex SHA that points at `github.com/serenityapps/kit`;
+**Kit ancestry step (SEC-31; kept in the critic round), the one online check.** An inline step of the workflows
+repo's `ci.yml` (`kind: app`), required in every app and in app-template, that runs **before `flutter pub get`** with
+bash, git and the runner's `yq` only: no Dart, no `serenity_tool`, no kit checkout, so a never-merged kit commit can't
+approve itself by patching the tool. Apps pin the workflows by SHA in their managed `app.yml`, which the base-branch
+`check` compares, so neither an app PR nor a kit PR can change the step. Under `set -euo pipefail` it:
+1. reads every `serenity_*` git `ref` from `pubspec.yaml` and every `serenity_*` `resolved-ref` from `pubspec.lock`,
+   and fails unless there is at least one of each and all are one identical 40-char lowercase hex SHA on
+   `github.com/serenityapps/kit`;
 2. does an anonymous blobless clone of the public kit repo (`git clone --filter=blob:none --no-checkout`, no token);
-3. runs `git merge-base --is-ancestor <sha> origin/main` and fails on **any** non-zero exit: 1 (not an ancestor) and
-   128 (unknown commit, e.g. reachable only from `refs/pull/N/head`) alike, so a SHA the clone doesn't know fails
-   closed.
+3. runs `git merge-base --is-ancestor <sha> origin/main` and fails on **any** non-zero exit (1, not an ancestor; 128,
+   unknown commit, e.g. reachable only from `refs/pull/N/head`), so it fails closed.
 
-It fails unless the SHA is kit `main` or an ancestor of it, so a commit that is only reachable as an open or closed PR
-head (fork PRs included) can never be pinned, however the PR that pins it reached the app. The dual-SHA run below
-can't catch that on its own, because both of its runs read rules from kit checkouts the PR chose.
-`serenity_tool kit-ancestry` keeps the same logic as a local convenience for developers and `sync` (rule 1a); CI
-never runs it. The kit `downstream` job doesn't run this step: its synced trees are read-only clones that are never
-pushed (§3.3).
+A commit only reachable as a PR head (fork PRs included) can never be pinned. `serenity_tool kit-ancestry` keeps the
+same logic for local use and for `sync` (§3.3); CI never runs it.
 
-**Dual-SHA rule (round 3, SEC-01):** PR CI in kit and in apps runs `serenity_tool check` twice: with the tool and
-`platform.yaml` from the **base** branch's kit SHA and from the **head**'s. Both must pass, so a PR can't relax the
-rules that judge it; a PR that changes the rules themselves goes through code-owner review (§7.11).
+**Dual-SHA rule (round 3, SEC-01; kept in the critic round):** PR CI in kit and in apps runs `serenity_tool check`
+twice: with the tool, `platform.yaml` and `policy.yaml` from the **base** branch's kit SHA and from the **head**'s. Both
+must pass, so a PR can't relax the rules that judge it. With no human gate before the first store release (§7.11),
+this is what keeps a mistaken or manipulated night from loosening its own checks.
 
-### 3.3 Rolling out an update
+### 3.3 Rolling out an update (critic round, CR-05)
 
 ```
-kit PR
-  └─ required job "downstream" (round 3, ARC-01): for each repo in apps.yaml + app-template, read-only clone,
-       serenity_tool sync --candidate --kit <merge SHA of refs/pull/N/merge>, flutter pub get, analyze, test
-       (ubuntu, no iOS/emulator, ~3–5 min each). The merge ref, not the PR head, so an app synced to a newer `main`
-       is tested against a kit that contains its components (round-3 review, architect note). `--candidate` lifts only
-       the "on main" rule of 1a below and is used only here; the clone is never pushed.
-       A PR labelled `breaking` ships the `serenity_tool migrate` codemod that turns this job green.
-  └─ dual-SHA check; code-owner review if it touches a gate path (§7.11)
-change merged in kit (or a workflows change → bot PR to kit bumping workflows_sha → reviewed → merged)
-  └─ kit CI on main: tests green AND platform.yaml version changed (releases are batched, below)
-       └─ job "release": tag vX.Y.Z + GitHub release from CHANGELOG (GITHUB_TOKEN, contents: write); builds nothing
-       └─ job "fan-out-sync" (needs: release; permissions: {}; NO token, round 3 SEC-03):
-            for repo in apps.yaml + app-template: anonymous clone (public repos);
-              serenity_tool sync --kit <new sha>; serenity_tool affected --from <old> --to <new>;
-              upload the patch + PR body (CHANGELOG section, migration notes, lockdiff, `platform-noop` flag) as artifacts
-       └─ job "fan-out-push" (needs: fan-out-sync; environment: platform-bot; runs no project code):
-            per repo: mint a token scoped to that one repo (create-github-app-token `repositories: <repo>`),
-              git apply + commit "chore(platform): kit X.Y.Z", push branch "platform/kit-X.Y.Z", open or update the PR
-  └─ app CI runs on each PR (bot-token PRs trigger workflows); `platform-noop` PRs skip ios + integration
-  └─ green and no gate path touched → nightly session merges ("Yes, auto-merge"); red → first item of the night;
-     a PR touching a gate path (e.g. `.github/workflows/app.yml` after a workflows bump) waits for the maintainer (Q13)
+kit PR ─ kit CI: tests, catalog build with the forbidden-native grep, dual-SHA check ─ green → merge
+kit main ─ release job: tag vX.Y.Z + GitHub release from CHANGELOG, when platform.yaml `platform` changed (batched)
+apps ─ the nightly agent bumps each app's kit ref itself, one PR per app:
+        serenity_tool sync --kit <sha> → commit "chore(platform): kit X.Y.Z" → app CI → green → merge;
+        red → the agent fixes the app in the same PR (CHANGELOG "Migration" notes), or fixes kit first
+workflows change ─ kit PR bumping workflows_sha → the next kit-bump PR rewrites each app's app.yml
 ```
 
-**Cadence and the app under construction (round 3, DECISIONS-round1 #10, ARC-02):**
-1. The app being built may `sync` to any green kit `main` SHA; it needs no release. Its pubspec `ref` is the only
-   record of that SHA (round-2 review ARC-72). `apps.yaml` entries carry membership and state only,
-   `{repo, state: building | released}`, so syncing never touches a gate path. `state` changes twice in an app's
-   life, each a gate-path PR in kit that the maintainer expects: `new-app` adds `building` (PLT-14c), and a kit PR
-   opened alongside the app's RC release sets `released` (`apps.yaml` lives in kit, so no app PR can set it; round-3
-   review, architect note). `state` is documentation-grade: nothing gates on it, and fan-out and `downstream` treat
-   both states alike.
-1a. **No downgrades (ARC-72), main only (round-3 review SEC-31):** `serenity_tool sync --kit X` refuses any X that
-   is not kit `main` or an ancestor of it (exit code and message "kit X is not on main"; checked with the same blobless
-   clone as the ancestry step in §3.2), and refuses to move a repo to a SHA that is an ancestor of
-   its current `ref` (exit code and message "kit X is older than this app's ref Y"). `serenity_tool affected` reports
-   `ahead` for such a repo, and `fan-out-sync` skips it with a line in the job summary, so a weekly release cut from an
-   older SHA never opens a PR that would move the building app backwards. `downstream` still tests every entry
-   (building apps keep protecting kit PRs); if an app's `ref` is newer than the PR's merge SHA, the job fails with
-   "rebase this PR on main" instead of testing an older kit against the app.
-2. Kit releases (and so fan-out) are batched: at most weekly, or when an app reaches its release candidate, or for a
-   fix a released app needs (Q15).
-3. `serenity_tool affected` labels a fan-out PR `platform-noop` when the app's resolved lock entries, its dependency
-   closure's `packages/*` paths and its managed files are unchanged; `app.yml` then skips `ios` and `integration`.
+**When an app gets bumped.** (a) The app being built syncs to any green kit `main` SHA whenever it needs a kit change
+(no release needed). (b) Every other app in `apps.yaml` is bumped when the agent next touches it, and in a **weekly
+sweep** (first night of the week): released apps to the latest kit release, at most one PR per app. This is how a
+core-library update still reaches all 20 apps, as the brief asks, without a bot.
 
-**Supply-chain soak (round 3, SEC-04):** new upstream versions enter kit only through the scheduled
-`serenity_tool outdated --min-age 7d` job (one grouped PR with the bot token, gated by `downstream`). Every kit PR
-that changes the lock carries a `serenity_tool lockdiff` table in its body: added, removed and changed packages with
-publisher, licence and whether the package has `android/`, `ios/`, `darwin/` or `hook/` code. A **new** package, or an
-existing one that gains native or hook code, fails the required `lockdiff` check until the maintainer approves
-(§7.11); a version-only bump with no new native/hook code stays auto-mergeable. **Native artifacts (round-2 review
-SEC-30; committed lock and probe per round-3 review SE-118 and the architect's hand-off):** pub names alone miss a
-plugin patch that adds a Maven or CocoaPods/SwiftPM dependency to its existing `android/` or `ios/` directory. So kit
-commits `native-deps.lock`, a sorted text file like a lockfile: Android `group:name:version` from
-`releaseRuntimeClasspath`, iOS pod names with versions from `Podfile.lock` and SwiftPM package identities with versions
-from `Package.resolved`. It is the resolved native list of `native-probe/`, a build-only app whose pubspec
-`serenity_tool native-deps` generates from every `packages/*` member **and every `app_direct_dependencies` plugin**
-(`flutter_foreground_task`, `local_auth`, `pdfium_flutter`, …): plugin registration links each plugin's native code
-even though no Dart calls it, so a version-only bump that adds an artifact inside an app-direct plugin is caught too
-(the catalog would miss them, since it imports only kit packages). **`native-probe` is a kit workspace member
-(round 4, architect Q2):** its pubspec has `resolution: workspace` and is listed in the root `workspace:`, so it
-resolves from the kit lock and has no lock of its own, and the native code it describes is exactly what apps get from
-that lock. The generated pubspec is committed and `serenity_tool native-deps` fails when it is stale against
-`packages/*` and `app_direct_dependencies`. Its `android/` and `ios/` projects are never hand-kept: `sync` writes them
-as for a synthetic app that has every capability, every `android_app_dependencies` entry whose `when` is `{plugin}` or
-`{serenity_yaml}`, and every `forbidden_native_exceptions` entry (so a PLT-13b `exclude` reaches its Gradle block as it
-reaches the apps'), and `serenity_tool check` runs on it like on an app. A Flutter or AGP bump therefore reaches it
-through `sync` with no manual edit. It has no tests and sits outside the coverage gate, like `catalog/`. Kit's
-`native-deps` job regenerates the list (Android part on ubuntu; iOS part on macOS with
-`flutter build ios --config-only --no-codesign` followed by
-`xcodebuild -resolvePackageDependencies -workspace ios/Runner.xcworkspace -scheme Runner`, because the config-only
-build writes `Podfile.lock` but may not resolve SwiftPM or write `Package.resolved`; round 4, engineer note) and fails
-if it differs from the committed file ("run `serenity_tool native-deps --write`"). **SwiftPM binary targets** (for
-example pdf-tools' PDFium XCFramework) never appear in `Package.resolved`, and neither do Flutter plugins' own local
-SwiftPM packages, so the iOS part also runs `swift package dump-package` on every local plugin package under the
-generated `FlutterGeneratedPluginSwiftPackage` and every package checked out from `Package.resolved`, and records each
-target of type `binary` as `swiftpm-binary <package>/<target> <url host> <checksum>`. `lockdiff` flags an added binary
-target or a changed URL host like an added Maven artifact (a checksum change alone, as on a version bump, is listed in
-the table but not flagged), and the `forbidden_native_groups.ios` patterns are matched against binary target names
-too. `lockdiff` diffs the **base and head
-versions of `native-deps.lock` from git**, so it needs no artifacts and behaves the same on every run, and flags any
-**added native artifact** (group:name), even inside an existing plugin, for code-owner approval like a new package.
-The same `forbidden_native_groups` check runs there, so a forbidden group fails before it reaches any app.
+**Rules.**
+1. `apps.yaml` lists `{repo, state: building | released}` for the sweep; `new-app` adds the line in a normal kit PR,
+   and the app's RC PR flips `state`. Nothing gates on it.
+2. **Main only, no downgrades (SEC-31, ARC-72):** `serenity_tool sync --kit X` refuses an X that isn't kit `main` or
+   an ancestor of it ("kit X is not on main"; same blobless clone as the ancestry step) and refuses to move an app to
+   an ancestor of its current `ref` ("kit X is older than this app's ref Y"), so a weekly release cut from an older SHA
+   never moves the building app backwards.
+3. Kit releases are batched: at most weekly, or when an app reaches its release candidate, or for a fix a released
+   app needs (Q15).
+4. **Breaking changes:** pre-1.0 SemVer, so a breaking kit change bumps the minor; the CHANGELOG has a "Migration"
+   block; APIs are deprecated for one kit release before removal; the agent applies the migration in each bump PR
+   (no codemod tool). Cost scales with *built* apps, which grow one at a time.
+5. **Order:** workflows → kit → template → apps.
+6. **Flutter upgrades:** monthly PLT-54: bump `platform.yaml` flutter + `flutter pub upgrade --major-versions` in kit,
+   taking only versions published ≥7 days earlier (SEC-04), fix, release; the sweep does the rest.
+7. **Rollback:** revert in kit and release again (never hand-pin an app to an old SHA).
+8. **Emergency one-app fix:** `dependency_overrides` only with an `override_exceptions` entry that expires; overrides
+   switch off pub's constraint checking for that package, which is why CI fails them once expired.
+9. **Dependabot:** only for `github-actions` in `kit` and `workflows`, with `cooldown: {default-days: 7}`. **Off in
+   apps** (it would fight the kit lock and the pinned workflow SHA).
 
-**Play Billing (round-3 review hand-off, verify in PLT-13b).** `in_app_purchase` brings
-`com.android.billingclient:billing`, which stays allowed, but whether it pulls any `com.google.android.gms` or
-`com.google.android.datatransport` artifact transitively is not verified. PLT-13b checks it first: run
-`./gradlew :app:dependencies --configuration releaseRuntimeClasspath` on the catalog with core's `SupporterStore`
-wired and look for those groups. If none appears, nothing changes. If one does, the fallback, in this order: (1) a
-`forbidden_native_exceptions` entry with `action: exclude` (sync writes the Gradle exclude into the managed block) and
-proof that a test purchase still completes on the Play internal track before any release; (2) only if billing can't
-run without it, the same entry with `action: allow` (`via: com.android.billingclient:billing`, `apps: all`), and Q16's
-Data-safety answer is revisited with that artifact in mind. **`via` is enforced on every path (round 4, security
-Q2):** an `allow` entry lets the artifact through only where every path to it in the resolved dependency tree
-(`./gradlew :app:dependencies --configuration releaseRuntimeClasspath`, in each app's `build-android` and in kit's
-`native-deps` on `native-probe`) passes through the `via` artifact; any other path to it (a second plugin that starts
-pulling the same artifact, even in a version-only bump whose `group:name` line is already in `native-deps.lock`) fails
-like a forbidden group. Either entry is a `platform.yaml` (gate-path) change the
-maintainer approves. Never remove the group from `forbidden_native_groups`.
+**Native dependencies (CR-05a).** Pub names alone miss a plugin release that adds a Maven or CocoaPods/SwiftPM
+dependency to its existing native code. One step catches it per platform, in every app build and in kit's catalog
+build: `build-android` runs `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` and fails if any
+`policy.yaml forbidden_native.android` group appears; `build-ios` greps `ios/Podfile.lock` and `Package.resolved` for
+`forbidden_native.ios`. Kit's catalog covers every kit plugin (so a bad plugin bump fails at the kit PR); app builds
+cover app-direct plugins. Together with the forbidden-package and licence scans, the aapt2 permission diff (no
+`INTERNET` in release) and the Dart network scan, that is the supply-chain check.
 
-- **Breaking changes:** pre-1.0 SemVer, so a breaking kit change bumps the minor. The CHANGELOG has a "Migration"
-  block; mechanical renames ship as `serenity_tool migrate --from X.Y` codemods that `sync` runs; APIs are
-  deprecated for one kit release before removal. Cost scales with *built* apps, which grow one at a time.
-- **Order** (ENGINEERING §1 amended): workflows → kit → template → apps; template is just another fan-out target.
-- **Flutter upgrades:** monthly PLT-style item: bump `platform.yaml` flutter + `flutter pub upgrade --major-versions`
-  in kit, run `serenity_tool tree-shake-baseline --write` and `serenity_tool native-deps --write` in the same PR (kit
-  CI fails if either file is stale; round 4, architect Q1), fix, release; fan-out does the rest. No workflows PR is
-  needed for a Flutter bump.
-- **Rollback:** revert in kit and release again (never hand-pin an app to an old SHA).
-- **Emergency one-app fix:** `dependency_overrides` only with an `override_exceptions` entry that expires; tradeoff:
-  overrides switch off pub's constraint checking for that package and hide incompatibilities, which is why CI fails
-  them once expired.
-- **Dependabot (round 3, ARC-24 + SEC-04):** only for `github-actions` in `kit` and `workflows`, with
-  `cooldown: {default-days: 7}`; pub updates come from the scheduled `serenity_tool outdated --min-age 7d` job above
-  (no dependence on Dependabot's pub-workspace support). **Off in apps** (it would fight the kit lock and the pinned
-  workflow SHA).
+**Play Billing (verify in PLT-13b).** `in_app_purchase` brings `com.android.billingclient:billing`, which stays
+allowed; whether it pulls a forbidden group transitively is unverified. PLT-13b runs the listing on the catalog with
+`SupporterStore` wired. If a forbidden group appears: (1) a Gradle `exclude` for it in the template's
+`build.gradle.kts` (and so in every app) plus proof that a test purchase still completes on the Play internal track
+before any release; (2) only if billing can't run without it, a maintainer question, with Q16's Data-safety answer
+revisited. Never drop the group from `forbidden_native`.
+
+**pdf-tools and `http` (CR-05b).** `pdfrx_engine` depends on `http` for paths we never call (`openUri` is a banned
+entry point). pdf-tools records this in an ADR (PDF-1) and the one `policy.yaml` exception above; PDF-E0 runs
+`flutter build apk --release --target-platform android-arm64 --analyze-size` once and confirms no `package:http`
+code is retained, and PLT-54 repeats that check monthly. Android release builds have no `INTERNET` permission anyway.
+
+**Retired (critic):** the platform bot, fan-out, `platform-pr.yml`, `downstream`, `affected`/`platform-noop`,
+`migrate`, `native-probe`, `native-deps.lock`, `lockdiff`, `forbidden_native_exceptions`, `android_app_dependencies`,
+the pbxproj check, `tree-shake-baseline.json`. **Deferred until 3+ apps in a store:** provenance on test APKs, the
+iOS binary symbol scan, `deps-health` and the scheduled `outdated` PR (PLT-15c). Their designs are in
+`specs/PLATFORM-history.md` if a later need brings them back.
 
 ### 3.4 Why not `dependency_overrides` everywhere or exact pins in kit
 Overrides in every app would force versions but disable resolution checks and need editing 20 files per bump.
@@ -1202,42 +1090,23 @@ lock-copy + check gives identical versions for the whole graph with no overrides
 
 ### 3.5 What the maintainer must create (once)
 
-A GitHub App (not a personal token: no expiry tied to a person, scoped to the org, its PRs trigger CI). Steps:
-1. Open https://github.com/organizations/serenityapps/settings/apps/new
-2. Name `serenityapps-platform-bot`, Homepage `https://github.com/serenityapps`, untick **Webhook → Active**.
-3. Repository permissions: **Contents: Read and write**, **Pull requests: Read and write**, **Workflows: Read and
-   write** (sync edits `.github/workflows/app.yml`), Metadata: Read (automatic). Nothing else.
-4. "Where can this GitHub App be installed?" → Only on this account. Create. Copy the **Client ID**.
-5. On the app page → **Generate a private key** (downloads a `.pem`).
-6. **Install App** → serenityapps → **Only select repositories** → kit, workflows, app-template and the app repos
-   that exist (round 3, SEC-03: not `.github`, not `roadmap`). Add each new app repo here when it's created (§10).
-7. https://github.com/organizations/serenityapps/settings/variables/actions → New variable `PLATFORM_BOT_CLIENT_ID` = Client ID.
-8. **Environment secret, not an org secret** (round 3, SEC-02): https://github.com/serenityapps/kit/settings/environments
-   → New environment `platform-bot` → Deployment branches: **Selected branches → `main`** → Add secret
-   `PLATFORM_BOT_KEY` = the `.pem` contents. Repeat in https://github.com/serenityapps/workflows/settings/environments.
-   Delete the downloaded `.pem`.
+**Retired (critic, CR-05):** there is no GitHub App bot, no private key and no `platform-bot` environment. The
+maintainer runs `scripts/create-repos.sh` once (§10); every other chore is in `MAINTAINER.md`.
 
-Workflows use [`actions/create-github-app-token@v3`](https://raw.githubusercontent.com/actions/create-github-app-token/v3/README.md)
-(pinned by SHA) in a job with `environment: platform-bot`, with `client-id: ${{ vars.PLATFORM_BOT_CLIENT_ID }}`,
-`private-key: ${{ secrets.PLATFORM_BOT_KEY }}`, `owner: serenityapps`, `repositories: <one repo>` and explicit
-`permission-contents: write`, `permission-pull-requests: write`, `permission-workflows: write`. Tokens expire after
-an hour. No branch other than `main` can read the key, so a PR branch's workflow can't print it.
+### 3.6 Repository rules and release environments (critic round, CR-01/CR-07)
 
-### 3.6 Repository rules and release environments (maintainer, once per repo; round 3, SEC-01/02, DECISIONS-round1 #11)
+`scripts/create-repos.sh` applies both; the maintainer runs it (admin rights needed).
 
-PLT-1c. The agent writes `CODEOWNERS` files (managed in apps, §6); the settings below need an admin.
-
-1. **Ruleset on `main`** in kit, workflows, app-template and each app repo: https://github.com/serenityapps/<repo>/settings/rules
-   → New branch ruleset → Target: default branch → tick **Require a pull request before merging** and **Require review
-   from Code Owners**, **Require status checks to pass** (`ci`, and in kit `downstream`), **Block force pushes** →
-   Bypass list: **empty** (not the bot, not the nightly session's identity). Code owners: you, for the gate paths in
-   §7.11. Required approvals: 0, so PRs that touch no gate path still merge on green checks.
-2. **Release environment** in each app repo: https://github.com/serenityapps/<repo>/settings/environments → New
-   environment `release` → **Required reviewers: you** → Deployment branches: **Selected branches → `main`** → add the
-   secrets `UPLOAD_KEYSTORE`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS`, `UPLOAD_KEY_PASSWORD`,
-   `PLAY_SERVICE_ACCOUNT_JSON`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (when the store accounts exist). No org- or
-   repo-level copies of any of them.
-3. **Play service account** (when you buy the Play account): release permission for **internal and testing tracks
+1. **Ruleset `main`** on the default branch of kit, workflows, app-template, units and every app repo: require a pull
+   request (0 approvals, **no code-owner review** until the first store release), block force pushes and deletion,
+   empty bypass list, and require the CI status checks named in `REQUIRED_CHECKS` once PLT-3 has fixed their names
+   (re-run the script with it set; `MAINTAINER.md`). After the first store release, `--gates` turns on code-owner
+   review in kit and workflows only (§7.11).
+2. **`release` environment** in units and every app repo: required reviewer = the maintainer, deployment branches =
+   `main` only. Secrets are added per app at store setup: `UPLOAD_KEYSTORE`, `UPLOAD_KEYSTORE_PASSWORD`,
+   `UPLOAD_KEY_ALIAS`, `UPLOAD_KEY_PASSWORD`, `PLAY_SERVICE_ACCOUNT_JSON`, and for the iOS apps of §7.12 `ASC_KEY_ID`,
+   `ASC_ISSUER_ID`, `ASC_KEY_P8`. No org- or repo-level copies.
+3. **Play service account** (when the Play account exists): release permission for **internal and testing tracks
    only**; production promotion stays a click in Play Console (Q14).
 
 ---
@@ -1255,12 +1124,12 @@ Every reusable workflow: `on: workflow_call`, actions pinned by SHA, `persist-cr
 
 | File | Inputs | Secrets | Outputs / artifacts | Does |
 | --- | --- | --- | --- | --- |
-| `ci.yml` | `kind` (app\|kit), `coverage-min` (default from serenity.yaml: 95 app / 100 package), `run-goldens` (true), `apt-packages` (round 3: allowlisted names only, `ffmpeg`, `libimage-exiftool-perl`, round 3b `poppler-utils` (kit only, `pdftotext` cross-check); for asset decode checks and test oracles) | — | `coverage` | format (tracked files), analyze, `flutter test --coverage` (kit: per member via `serenity_tool each`, `--changed` on PRs, full on `main`), coverage gate excluding l10n/generated/main.dart and `lib/src/native/**` (§2) and never below base branch; kit gate measures `packages/*/lib` only (`catalog/` runs its tests, outside the gate; `serenity_versions` has no code), goldens (Linux), kit ancestry (apps and app-template only, before `flutter pub get`: an inline bash/git step that runs no kit code; every `serenity_*` `ref` and lock `resolved-ref` must be one SHA on kit `main` or an ancestor of it; fails on any non-zero `merge-base` exit; the one online step, round-3 review SEC-31, round 4, §3.2), `serenity_tool check` twice (base and head kit SHA, §3.2), licence check (Very Good CLI, pinned), conventional PR title |
+| `ci.yml` | `kind` (app\|kit), `coverage-min` (default from serenity.yaml: 95 app / 100 package), `run-goldens` (true), `apt-packages` (round 3: allowlisted names only, `ffmpeg`, `libimage-exiftool-perl`, round 3b `poppler-utils` (kit only, `pdftotext` cross-check); for asset decode checks and test oracles) | — | `coverage` | format (tracked files), analyze, `flutter test --coverage` (kit: per member via `serenity_tool each`, `--changed` on PRs, full on `main`), coverage gate excluding l10n/generated/main.dart and `lib/src/native/**` (§2) and never below base branch; kit gate measures `packages/*/lib` only (`catalog/` runs its tests, outside the gate; `serenity_versions` has no code), goldens (Linux), kit ancestry (apps and app-template only, before `flutter pub get`: an inline bash/git step that runs no kit code, §3.2; kept in the critic round), `serenity_tool check` twice (base and head kit SHA, §3.2), licence check (Very Good CLI, pinned), conventional PR title |
 | `update-goldens.yml` | `paths` | — | `goldens` artifact | `--update-goldens --tags golden`, uploads images; the agent commits them with a listed reason |
-| `build-android.yml` | `build-type` (release), `split-per-abi` (true), `sign` (throwaway\|none\|upload), `android-unit-tests` (round 3b, from `serenity.yaml tests.android_unit`, default false) | none (sign=upload reads the `release` environment, below) | APKs per ABI + AAB artifacts, `apk-arm64-kb` | build with `--split-debug-info`, `--dart-define=SERENITY_VERSION`; aapt2 permission diff vs the **effective** permission set (§6); exported components vs the allowed list (§6, SEC-08); size budget (§15); **network tree-shaking step** (round-2 review SEC-29), run when `serenity_tool` reports a `network_dependency_exceptions` entry for this app (read from `platform.yaml`, so `app.yml` stays identical): a separate `flutter build apk --release --target-platform android-arm64 --analyze-size` (its own step, since `--analyze-size` can't share `--split-debug-info` with the release build; flags verified in PDF-E0) that fails if the code-size JSON lists any `package:http/` library at all, or any `dart:_http` / `dart:io` HTTP/socket library or class beyond the control baseline in kit's `tree-shake-baseline.json` (round-3 review SE-119; moved to kit in round 4, architect Q1: what the unmodified template app retains at this Flutter version, recorded in PLT-49c as `{flutter, retained: [...]}`; read from the app's pinned kit checkout through `.dart_tool/package_config.json`, as `check` reads `platform.yaml`, and that kit SHA is on `main` by the ancestry step, so the file went through code-owner review; the step fails with "regenerate the baseline" when the baseline's `flutter` differs from the app's); Dart AOT tree-shaking is the same on iOS for these packages, so this Linux step covers the iOS build; **resolved native dependency check** (SEC-30): `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` saved as the `native-deps-android` artifact, failing on any group in `platform.yaml forbidden_native_groups`; with `android-unit-tests`, `./gradlew :app:testDebugUnitTest` for app-owned Kotlin (data request 8: steps, and qr/compass/level native helpers) |
-| `build-ios.yml` | `build-type` | — | `Runner.app` (unsigned) artifact, `native-deps-ios` artifact | macOS runner, `--no-codesign`; Info.plist usage strings and background modes vs serenity.yaml; linked frameworks vs usage keys (ARC-13); resolved native dependency check (SEC-30): `Podfile.lock` and `Package.resolved` saved as an artifact and matched against `platform.yaml forbidden_native_groups.ios`, failing on any hit; `PrivacyInfo.xcprivacy` equals the generated one **and** every required-reason symbol found in the built binary (symbol/string scan) has a declared reason in the app's or a bundled plugin's manifest (SEC-06) |
+| `build-android.yml` | `build-type` (release), `split-per-abi` (true), `sign` (throwaway\|none\|upload), `android-unit-tests` (round 3b, from `serenity.yaml tests.android_unit`, default false) | none (sign=upload reads the `release` environment, below) | APKs per ABI + AAB artifacts, `apk-arm64-kb` | build with `--split-debug-info`, `--dart-define=SERENITY_VERSION`; aapt2 permission diff vs the **effective** permission set (§6); exported components vs the allowed list (§6, SEC-08); size budget (§15); **forbidden-native grep** (critic round, §3.3): `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` piped through `grep` for every `policy.yaml forbidden_native.android` group, failing on any hit; with `android-unit-tests`, `./gradlew :app:testDebugUnitTest` for app-owned Kotlin (data request 8: steps, and qr/compass/level native helpers) |
+| `build-ios.yml` | `build-type` | — | `Runner.app` (unsigned) artifact | macOS runner, `--no-codesign`; Info.plist usage strings and background modes vs serenity.yaml; linked frameworks vs usage keys (ARC-13); **forbidden-native grep** (critic round, §3.3) over `ios/Podfile.lock` and `Package.resolved` for every `policy.yaml forbidden_native.ios` name; `PrivacyInfo.xcprivacy` equals the generated one (SEC-06). The binary required-reason symbol scan is deferred until 3+ apps are in a store |
 | `integration-test.yml` | `api-level` (34), `locales` (from serenity.yaml), `pseudo-locales` (default `[en-XA, ar-XB]`, round 3 ARC-22), `app-path` (`.`; kit passes `catalog`), `system-events` (false), `runner` (`flutter`; `patrol` only after an org ADR), `ios-simulator` (false) | — | screenshots per locale (pseudo-locale screenshots are artifacts, never store screenshots) | Android emulator runs `integration_test/`; with `system-events: true` the test runs in two phases with a host-side step between them (SE-09). These four are protected broadcasts that the `adb shell` uid can't send (round-2 review SE-114), so with `system-events: true` the emulator uses a `default` (AOSP) or `google_apis` system image, never `google_apis_playstore`, and runs `adb root` before phase 2. Real triggers where they exist: `adb install -r` of the same APK for MY_PACKAGE_REPLACED; `adb shell cmd alarm set-timezone <tz>` for TIMEZONE_CHANGED; `adb shell settings put global auto_time 0` then `adb shell date <MMDDhhmmYYYY.ss>` as root for TIME_SET; `adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -p <pkg>` as root (flags verified on API 34 in PLT-45). Then `dumpsys deviceidle force-idle` and `bmgr` backup/restore; permissions pre-granted with `adb shell pm grant` where a test needs them; `ios-simulator: true` adds a simulator job for Swift parts |
-| `test-release.yml` | — | — | APK on the `test-build` pre-release + build provenance attestation | on push to main: throwaway key generated in the job, `gh release upload --clobber`, APK SHA-256 in the release notes, `actions/attest-build-provenance` (SHA-pinned; round 3 SEC-13; caller grants `contents: write`, `id-token: write`, `attestations: write` to this job only) |
+| `test-release.yml` | — | — | APK on the `test-build` pre-release | on push to main: throwaway key generated in the job, `gh release upload --clobber`, APK SHA-256 in the release notes (caller grants `contents: write` to this job only). Build provenance attestation is deferred until 3+ apps are in a store (critic, CR-05e) |
 | `release.yml` | — | — | tag + release `vX.Y.Z` | on push to main when pubspec `version:` changed; notes = CHANGELOG section |
 | `publish-play.yml` | `track` (`internal` \| `alpha` \| `beta`; no production) | none passed: the job declares `environment: release` and reads `PLAY_SERVICE_ACCOUNT_JSON`, `UPLOAD_KEYSTORE*` from it | — | fastlane supply; skipped green when the environment has no secrets; every run waits for the maintainer's approval (environment reviewer); production is promoted by hand in Play Console (round 3, SEC-02) |
 | `publish-appstore.yml` | `lane` (testflight default) | none passed: `environment: release` (`ASC_*`, signing material) | — | fastlane pilot/deliver; same skip and approval rules |
@@ -1270,14 +1139,14 @@ Environment secrets can't be passed by a caller (`workflow_call` has no `environ
 `environment: release` reads that environment's secrets from the caller repo, which is what the publish workflows do,
 so callers never use `secrets: inherit` **(verify with the first publish dry run in PLT-16e)**.
 
-Non-reusable workflows: `workflows/.github/workflows/platform-pr.yml` (push to main → bot PR to kit updating
-`workflows_sha`, `environment: platform-bot`); `kit/.github/workflows/kit.yml` (calls `ci.yml` with `kind: kit`;
-`downstream` matrix on PRs; `integration` through `integration-test.yml` with `app-path: catalog` when a PR touches
-`packages/*/android/**`, `packages/*/ios/**` or `catalog/integration_test/**`, and on every release; `native-deps` (round-2 review SEC-30; round-3 review SE-118: builds `native-probe/`'s Android `releaseRuntimeClasspath` and iOS `Podfile.lock`/`Package.resolved`, checks `forbidden_native_groups`, fails if the result differs from the committed `native-deps.lock`; no artifacts, `lockdiff` reads the file from git, §3.3) on every PR that changes the lock, `native-deps.lock`, `native-probe/**`, `platform.yaml` or `packages/*/android/**`/`packages/*/ios/**`, and on `main`; `tree-shake-baseline` (round 4, architect Q1: on every PR that changes `platform.yaml` or
-`tree-shake-baseline.json`, regenerates the baseline on the same read-only `--candidate` template clone `downstream`
-uses and fails if it differs from the committed file or its `flutter` ≠ `platform.flutter`); then `release` +
-`fan-out-sync` + `fan-out-push` jobs, §3.3); `kit/.github/workflows/scheduled.yml` (weekly: `outdated --min-age 7d`
-PR, `deps-health`); kit and workflows both call `lint-workflows.yml`.
+Non-reusable workflows (critic round: no `platform-pr.yml`, no `downstream`, no `native-deps`, no
+`tree-shake-baseline`, no fan-out): `kit/.github/workflows/kit.yml` calls `ci.yml` with `kind: kit`; runs
+`build-android.yml` on `catalog` (forbidden-native grep for every kit plugin) on PRs that change the lock or
+`packages/*/android/**`, and on `main`; runs `integration` through `integration-test.yml` with `app-path: catalog`
+when a PR touches `packages/*/android/**`, `packages/*/ios/**` or `catalog/integration_test/**`, and on every release;
+then the `release` job (tag `vX.Y.Z` + GitHub release from CHANGELOG with `GITHUB_TOKEN`, when `platform.yaml`
+`platform` changed). A workflows change reaches apps as a kit PR that bumps `workflows_sha`, then the agent's
+kit-bump PRs (§3.3). Kit and workflows both call `lint-workflows.yml`; Dependabot updates their GitHub Actions only.
 
 **The one caller file every app has**, `.github/workflows/app.yml` (managed by sync, so identical everywhere):
 
@@ -1293,16 +1162,15 @@ concurrency: {group: app-${{ github.ref }}, cancel-in-progress: true}
 jobs:
   ci:            {uses: serenityapps/workflows/.github/workflows/ci.yml@<workflows_sha>, permissions: {contents: read}, with: {kind: app}}
   android:       {needs: ci, uses: serenityapps/workflows/.github/workflows/build-android.yml@<workflows_sha>, permissions: {contents: read}, with: {sign: throwaway}}
-  ios:           {needs: ci, if: "!contains(github.event.pull_request.labels.*.name, 'platform-noop')", uses: serenityapps/workflows/.github/workflows/build-ios.yml@<workflows_sha>, permissions: {contents: read}}
-  integration:   {needs: ci, if: "!contains(github.event.pull_request.labels.*.name, 'platform-noop')", uses: serenityapps/workflows/.github/workflows/integration-test.yml@<workflows_sha>, permissions: {contents: read}}
-  test-release:  {needs: [android, integration], if: github.event_name == 'push', uses: serenityapps/workflows/.github/workflows/test-release.yml@<workflows_sha>, permissions: {contents: write, id-token: write, attestations: write}}
+  ios:           {needs: ci, uses: serenityapps/workflows/.github/workflows/build-ios.yml@<workflows_sha>, permissions: {contents: read}}
+  integration:   {needs: ci, uses: serenityapps/workflows/.github/workflows/integration-test.yml@<workflows_sha>, permissions: {contents: read}}
+  test-release:  {needs: [android, integration], if: github.event_name == 'push', uses: serenityapps/workflows/.github/workflows/test-release.yml@<workflows_sha>, permissions: {contents: write}}
   release:       {needs: [android, ios, integration], if: github.event_name == 'push', uses: serenityapps/workflows/.github/workflows/release.yml@<workflows_sha>, permissions: {contents: write}}
   publish-play:  {needs: [ci, android, ios, integration], if: inputs.publish == 'play-internal', uses: serenityapps/workflows/.github/workflows/publish-play.yml@<workflows_sha>, permissions: {contents: read}}
   publish-ios:   {needs: [ci, android, ios, integration], if: inputs.publish == 'testflight', uses: serenityapps/workflows/.github/workflows/publish-appstore.yml@<workflows_sha>, permissions: {contents: read}}
 ```
-Round 3 changes: `platform-noop` skips (ARC-02; on push to `main` the label condition is empty, so nothing is
-skipped there), provenance permissions on `test-release` (SEC-13), `needs` on publish jobs (ARC-21), no
-`secrets: inherit` (SEC-02).
+`needs` on publish jobs (ARC-21), no `secrets: inherit` (SEC-02). The critic round removed the `platform-noop` skips
+and the provenance permissions.
 
 App-specific differences are inputs or `serenity.yaml` data (permissions, background modes, locales, size budget),
 never extra steps. Public repos get standard and macOS runners free, so iOS builds run on every PR.
@@ -1361,7 +1229,7 @@ and `MetadataList` (image-resizer, their only named user). Their primitives (`Ar
   "Release"; state shown by text and icon, not colour; announced "Held at 2.3 degrees". No press-and-hold gesture.
 
 Components, grouped by the first app that needs them (each lands in kit before that app's first UI item, with
-goldens ×8 + tablet, a11y test, 2× text, RTL; one component, or at most three small ones, per PR with its goldens).
+goldens ×4 (light, dark, light at 2× text, high-contrast dark; critic CR-10) + RTL, a11y test; one component, or at most three small ones, per PR with its goldens).
 Round 2 moved a component earlier wherever an earlier app uses it.
 
 | Wave (lands before) | Components |
@@ -1459,8 +1327,8 @@ The template ships:
   | `exact_alarm: use` | USE_EXACT_ALARM, SCHEDULE_EXACT_ALARM `max_sdk: 32` | — |
   | `exact_alarm: schedule` | SCHEDULE_EXACT_ALARM | — |
   | `capabilities` contains `notify` | POST_NOTIFICATIONS, VIBRATE (both from flutter_local_notifications' manifest; round 3b names VIBRATE) | — |
-  | `capabilities` contains `notify` (round-3 review SE-116; through the desugaring entry's `when: {plugin: flutter_local_notifications}`, §3.1) | `coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:<pinned>")` in the managed `dependencies {}` block and `isCoreLibraryDesugaringEnabled = true` in the managed SDK block's `compileOptions` (flutter_local_notifications won't build without both) | — |
-  | `tests.android_unit: true` (round-3 review SE-116/ARC-74; junit entry's `when`) | `testImplementation("junit:junit:<pinned>")` in the managed `dependencies {}` block | — |
+  | `capabilities` contains `notify` (round-3 review SE-116) | `isCoreLibraryDesugaringEnabled = true` in the managed SDK block's `compileOptions`; the app's own PR that adds `notify` writes `coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:<version from serenity_notify's README>")` into its unmanaged `dependencies {}` block (critic round: that block is no longer managed; flutter_local_notifications won't build without both) | — |
+  | `tests.android_unit: true` | nothing derived; the app adds `testImplementation("junit:junit:…")` to its own `dependencies {}` block (critic round) | — |
   | `app_lock: true` (round 3b; was "local_auth allowlisted") | USE_BIOMETRIC, MainActivity `FlutterFragmentActivity` | `NSFaceIDUsageDescription` |
   | `android.components` receiver with `BOOT_COMPLETED` | RECEIVE_BOOT_COMPLETED | — |
 
@@ -1480,7 +1348,7 @@ The template ships:
   always with `NSPrivacyTracking false`, no tracking domains, no collected data types: core → UserDefaults `CA92.1`
   and FileTimestamp `C617.1` (round 3b: `WorkDir` and trash housekeeping moved to core; declared conservatively for
   file-system calls on the app's own container); files → DiskSpace `E174.1` (`FreeSpace`); rows are added when a package starts using another required-reason API (the PR adding the API adds the
-  row, and `build-ios.yml`'s symbol scan fails otherwise).
+  row; the binary symbol scan that would catch a missed row is deferred until 3+ apps are in a store, §3.3).
   Round 1's `android.boot` is gone: notification apps use `notify.system_changes`, and steps declares its own boot
   receiver under `android.components`. **MainActivity base class** is chosen by sync: `FlutterActivity` by default,
   `AudioServiceActivity` when `audio.background`, `FlutterFragmentActivity` when `local_auth` is allowlisted for the
@@ -1489,18 +1357,16 @@ The template ships:
 - **Managed files** (written by `serenity_tool sync`, checked by CI; edits go to the kit templates instead):
   `.github/workflows/app.yml`, `.github/PULL_REQUEST_TEMPLATE.md` (§18 checklist), `analysis_options.yaml`,
   `l10n.yaml`, `.gitignore`, `android/settings.gradle.kts` plugin versions, `android/gradle/wrapper/gradle-wrapper.properties`,
-  `android/app/build.gradle.kts` SDK block (incl. `compileOptions`) **and its whole `dependencies {}` block** (empty
-  plus the `platform.yaml android_app_dependencies` entries whose `when` matches the app; round-2 review SEC-30,
-  round-3 review ARC-74/SE-116), a delimited block in `AndroidManifest.xml` (permissions incl.
+  `android/app/build.gradle.kts` SDK block (incl. `compileOptions`; its `dependencies {}` block is the app's own since
+  the critic round, judged by the forbidden-native grep in `build-android`, §3.3), a delimited block in `AndroidManifest.xml` (permissions incl.
   `maxSdkVersion`, `tools:node="remove"` lines, kit and app-owned services, receivers, tiles, intent filters,
   `<queries>`), MainActivity's base class, Info.plist usage strings/background modes/document types, entitlements,
   `ios/Podfile` / deployment target, `android/app/src/main/res/xml/backup_rules.xml` + `data_extraction_rules.xml`,
-  `PrivacyInfo.xcprivacy`, the shared part of `AGENTS.md` (CLAUDE.md = `@AGENTS.md`), `.github/CODEOWNERS` (§7.11),
+  `PrivacyInfo.xcprivacy`, the shared part of `AGENTS.md` (CLAUDE.md = `@AGENTS.md`),
   `lib/background_entrypoints.dart` (when generated), the NOTICE "Third-party assets" block and
   `assets/third_party_assets.json` (both from `ASSETS.yaml`; the JSON feeds core's licences page, round 3b).
-  Not managed, check-only (round-3 review SE-117): `ios/Runner.xcodeproj/project.pbxproj`. `sync` never rewrites it
-  (a safe pbxproj editor is out of scope, and Flutter's SwiftPM migration edits the same sections); `check` fails on any
-  Swift package reference other than Flutter's generated plugin package (§3.2), and the fix is a manual revert.
+  `ios/Runner.xcodeproj/project.pbxproj` is not managed or checked (the round-3 check-only rule is retired in the
+  critic round; remote Swift packages show up in `Package.resolved`, which `build-ios` greps).
   Dependabot config is absent in apps on purpose (§3.3). The PR template checklist adds (round 3): strings in en/pt/es;
   the item's integration test for its ACs; no `hashCode`/`Object.hash` in anything persisted; no `Timer`/
   `DateTime.now()` outside `SystemClock`.
@@ -1511,19 +1377,21 @@ The template ships:
   runtime (round 3b, audio request 5). `serenity_tool assets` (run by `check`) verifies
   it, needs no app dev dependencies, and can decode audio with `ffmpeg` when `ci.yml` installs it through
   `apt-packages`. Kit uses the same file for Lucide and `SerenitySounds`.
-- **Docs**: README (with a `gh attestation verify` line for test APKs, SEC-13), NOTICE, CHANGELOG (Keep a Changelog), `docs/PRODUCT.md` (acceptance criteria), `docs/STATUS.md`,
+- **Docs**: README, NOTICE, CHANGELOG (Keep a Changelog), `docs/PRODUCT.md` (acceptance criteria), `docs/STATUS.md`,
   `docs/decisions/0001-record-architecture-decisions.md`, `docs/plans/`, PRIVACY.md, `docs/perf.md`, `docs/a11y.md`,
-  `docs/store-answers.md` skeleton (data safety, privacy labels, content rating), and the release checklist template
-  with rows for notification-shade taps, widget taps and a real reboot when `notify.system_changes` or `homewidget` is
-  set (round 3b, data request 3; these stay manual, §8).
-- **Store metadata skeleton**: `store/listing.yaml` (title, short, full description per locale) and
+  `docs/store-answers.md` skeleton (data safety, privacy labels, content rating), `docs/device-protocol.md` (the
+  maintainer protocol rows from the app spec, CR-02, with cold start and a "Don't keep activities" run in every app),
+  and the release checklist template with rows for notification-shade taps, widget taps and a real reboot when
+  `notify.system_changes` or `homewidget` is set (round 3b, data request 3; these are protocol rows, §8).
+- **Store metadata skeleton**: `store/listing.yaml` (title, short, full description per locale), `store/review-note.md`
+  (§7.12) and
   `store/screenshots/` filled by integration-test screenshots; `fastlane/` generated by `serenity_tool store`.
 - **Icon pipeline**: `assets/icon/icon.svg` + `monochrome.svg` → adaptive/themed Android and iOS light/dark/tinted
   sets via a `serenity_tool icons` command (uses the SVG rasterizer in the `image`/`vector_graphics` stack
   **(verify which; else a committed PNG export step)**).
 
 Template drift is controlled by keeping apps thin: logic in kit, CI in workflows, boilerplate in managed files;
-template improvements reach existing apps through the next fan-out sync, not by hand.
+template improvements reach existing apps through the agent's next kit-bump PR (`sync`, §3.3), not by hand.
 
 ---
 
@@ -1631,9 +1499,12 @@ No `specialUse` FGS, no `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Boot receivers o
   **(verify guideline number)**). No receipt server (no network, and the purchase unlocks nothing).
 - Prompt rules (ANTI-FEATURES "Our supporter prompt" fixes 1–6; the default per DECISIONS-round1 #3, confirmed in Q9):
   ≥10 min total, ≥3rd session, ≥2 distinct days, not install day, only at an idle moment the app declares through
-  `SupportPromptPolicy.isIdle`, shown as a non-blocking `SupportCard`; buttons "Support · <price> once" /
-  "Rate on <store>" / "No thanks", equal style, no default focus; offline → card waits; never after a purchase; never
-  shown to supporters. Round 3 additions (UX-02):
+  `SupportPromptPolicy.isIdle`, shown as a non-blocking `SupportCard`; buttons, equal style, no default focus:
+  **Android** "Support · <price> once" / "Rate on Google Play" / "No thanks"; **iOS** only "Support · <price> once" /
+  "No thanks" (critic CR-04: Apple 5.6.1 treats an unrequested Rate button as a custom review prompt). On iOS, Rate
+  lives only in Settings → Support and rate (a button the user asked for, opening the App Store's `?action=write-review`
+  page), and `requestReview` is never called at the idle moment (that would be a second unrequested prompt, ANTI 9).
+  Offline → card waits; never after a purchase; never shown to supporters. Round 3 additions (UX-02):
   - (a) Every app spec states its `isIdle` rule and its card slot (the recommended table is in
     `reviews/round1/ux-expert.md` "UX-02 recommended idle hooks and card slots").
   - (b) The card is shown in **one session only**: leaving the screen or closing the app without answering counts
@@ -1650,6 +1521,12 @@ No `specialUse` FGS, no `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Boot receivers o
 org-required block from kit (localized: open source, no data tracking, ad free, purchases optional), writes
 `fastlane/metadata/android/<locale>/` and `fastlane/metadata/ios/<locale>/`, and fails on length limits (Play title
 30, short 80, full 4000; App Store name 30, subtitle 30, keywords 100 **(verify limits in PLT-16)**).
+**Title lint (critic CR-11):** it also fails when a title or subtitle contains "no ads", "ad-free", "ad free", "free",
+"private", "sem anúncios", "sem propaganda", "grátis", "sin anuncios", "gratis" or "privado/privada" (case- and
+accent-insensitive). Apple 2.3.7 rejects descriptive or promotional terms in names, and Play's metadata policy bars
+promotional claims in titles **(verify current wording)**; the "ad free" line belongs in the org block of the full
+description. Titles follow "Name: what it does". It also writes `store/review-note.md` from kit's App Review note
+template (§7.12).
 
 ### 7.7 Links and untrusted input (round 2)
 - `SafeLauncher` default schemes `https`, `market`, `mailto` (ENGINEERING §14). A call may add only `http`, `tel`,
@@ -1695,37 +1572,80 @@ into plain per-row columns where a reader needs it to interpret the numbers (sou
   release items only review wording. CI's untranslated-key check (ENGINEERING §10) stays strict.
 - pt = Brazilian Portuguese, es = neutral Latin American Spanish for 1.0 copy and regional defaults; pt-PT and es-ES
   differences come only from locale data (dates, first weekday, decimals) via `RegionDefaults` (Q11).
+- (Critic round, CR-02) Wording review: pt by the maintainer whenever he wants (a protocol row, never a done-when);
+  es is machine-checked only (a second model pass for meaning and register, logged in the PR) unless a reviewer is
+  named. meds ships in en and pt only until es medical wording has a named reviewer or the maintainer accepts
+  machine-checked es (meds Q1).
 - Every feature item writes the integration test for its own ACs (SE X2); the late "polish" item does store
   screenshots and the pseudo-locale run only.
 
-### 7.11 Repository gates (round 3, DECISIONS-round1 #11, SEC-01/02/03)
-The maintainer is required code owner (`CODEOWNERS` + ruleset, §3.6) for every **gate path**:
-- kit: `packages/serenity_tool/**`, `platform.yaml`, `apps.yaml`, `tree-shake-baseline.json` (round 4),
-  `packages/serenity_versions/**`, every `packages/*/pubspec.yaml`, `pubspec.yaml` (root), `.github/**`, `CODEOWNERS`;
-- workflows: the whole repo;
-- each app and app-template: `serenity.yaml`, `.github/**`, `CODEOWNERS` (not `pubspec.yaml`: fan-out bumps its kit
-  ref every release, and the dual-SHA check already fails any direct dependency outside the allowlist); and, until
-  PLT-14e lands (round-2 review SEC-30), `android/app/build.gradle.kts` and
-  `ios/Runner.xcodeproj/project.pbxproj`. After PLT-14e the Gradle `dependencies {}` block is a managed file, so
-  changing it needs a `platform.yaml` (gate path) change; app-owned Kotlin/Swift with native deps (steps, compass,
-  level, qr) goes through `android_app_dependencies` with `when: {apps: [...]}` the same way. The pbxproj is not
-  managed but guarded by the required check-only rule (§3.2, round-3 review SE-117), which the dual-SHA run keeps
-  out of a PR's reach, so it can leave the gate-path list after PLT-14e too.
-- each app and app-template: the kit ancestry step (§3.2, round-3 review SEC-31) is a required part of `ci`, so a
-  `pubspec.yaml` `ref` change can't pin a kit commit that isn't on kit `main`, even though `pubspec.yaml` isn't a
-  gate path. It lives inline in the workflows repo's `ci.yml` and runs no kit code (round 4), so a pinned kit commit
-  can't change it.
-- kit `pubspec.lock` content: a required check `lockdiff` fails when the lock gains a package, or a package gains
-  `android/`, `ios/`, `darwin/` or `hook/` code, or the committed `native-deps.lock` (base vs head, read from git;
-  round-3 review SE-118) gains a Maven, CocoaPods or SwiftPM artifact or a SwiftPM binary target (round-2 review SEC-30; binary targets round 4), until a code owner has approved the PR (the job reads the PR's
-  reviews with `pull-requests: read`).
+### 7.11 Repository gates (critic round, CR-01; was round 3, DECISIONS-round1 #11)
+**Until the first store release there are no gates.** No `CODEOWNERS`, no code-owner review in any ruleset: every PR
+that passes CI merges, the nightly agent's own and kit-bump PRs alike (the maintainer's Dec 24 "Yes, auto-merge").
+What still holds without a human: the dual-SHA `check` (§3.2: a PR is judged by the base branch's rules too, so it
+can't relax them), the kit ancestry step (§3.2), the forbidden-package and licence scans over the whole lock, the
+forbidden-native greps (§3.3), the aapt2 permission diff (no `INTERNET` in release) and the Dart network/banned-entry
+scan. Test APKs are throwaway-signed and reach no users. Publishing waits for the maintainer anyway: every publish
+job runs in the app's `release` environment, which only `main` can use and which needs his approval (§3.6).
 
-The nightly agent never merges a PR that touches a gate path, not even with green checks; such PRs wait for the
-maintainer (a batch approve command is in §10). Everything else (code, tests, docs, lock-only bumps with no new
-package and no new native/hook code, managed files other than `.github/**`) keeps auto-merging. Publish credentials
-live only in each app's `release` environment (main only, maintainer approval for every publish); the bot key lives
-only in the `platform-bot` environment of kit and workflows; the bot App is installed on selected repositories only;
-fan-out runs project code without any token (§3.3).
+**From the first store release** (`./scripts/create-repos.sh --gates`, §10) the maintainer is required code owner of
+only the files that decide what may ship:
+- kit: `policy.yaml` (allowlists, forbidden lists, banned entry points, exceptions; §3.1) and `.github/CODEOWNERS`;
+- workflows: `.github/workflows/publish-play.yml`, `publish-appstore.yml`, `release.yml` and `.github/CODEOWNERS`.
+
+Not tool code, package pubspecs, `platform.yaml` or `serenity.yaml`: the checks above already judge what they can do.
+**A gate PR never stops a night:** the agent opens it, labels it `needs-vitor`, and carries on; later items build on
+`main` without it (if one truly can't, the agent picks the next item). The maintainer reviews the open gate PRs in one
+weekly batch (about 10 minutes; `MAINTAINER.md`). Publish credentials live only in each app's `release` environment.
+
+### 7.12 Store release plan (critic round, CR-03, CR-08)
+
+Twenty small utilities from one developer, sharing one design system, one settings shell and one support card, look
+like a template farm to a store reviewer. Apple's guideline 4.3 says spamming the store "may lead to your removal from
+the Apple Developer Program", which would take down every app at once, and 4.2 rejects apps that only repeat a built-in
+feature. Google Play's spam policy ("repetitive content") is the Android equivalent. So:
+
+1. **Accounts:** both stores as the maintainer's LTDA, an organisation (free D-U-N-S number), before buying either
+   (Q18). One seller name on every app; Play's closed-testing rule for new personal accounts doesn't apply.
+2. **Android first, all 20,** each when it is store-ready, in build order. Build pace (weeks per app) already spaces
+   Play submissions; never more than one new Play listing a week.
+3. **iOS only where iOS has a real gap.** The App Store gets these ten, in this order, each no earlier than two weeks
+   after its Play release and **at most one new iOS submission every two weeks** (updates to approved apps don't count):
+
+   | Order | App | Why it earns an iOS slot |
+   | --- | --- | --- |
+   | 1 | interval-timer | iOS Clock has one countdown, no rounds, phases or spoken cues |
+   | 2 | sound-meter | the iPhone has no microphone dB meter (the Noise app is Apple Watch only) |
+   | 3 | metronome | no built-in metronome |
+   | 4 | tuner | no built-in tuner |
+   | 5 | focus-timer | Focus modes silence notifications but time nothing |
+   | 6 | habits | no built-in habit tracker; widget + export are the point |
+   | 7 | bill-split | no built-in splitter; works offline with groups and QR sharing |
+   | 8 | image-resizer | Photos can drop location on share but can't resize, set a target size or strip the rest of the metadata in a batch |
+   | 9 | pdf-tools | Files/Markup can combine and sign roughly, but not split, reorder pages across files or compress |
+   | 10 | white-noise | iOS Background Sounds exists (Accessibility) but has no mixing, sleep timer with fade or saved mixes; last because the gap is smallest |
+
+   **Android only for now** (nine): units (Calculator and Spotlight convert units), compass (Compass app), level
+   (Measure has a level), magnifier (Magnifier app), qr (Camera reads codes, Photos reads them in screenshots),
+   voice-recorder (Voice Memos), doc-scanner (Notes and Files scan to PDF), steps (Health counts steps; Q21), water
+   (a saturated category; Health logs water), and **meds** (Health's Medications feature on iOS 16+ has dose
+   reminders, and meds is the riskiest app; Q22). Each ships on iOS only if the maintainer asks after the first iOS
+   approvals; its spec keeps iOS code compiling (build-ios runs on every PR) so that stays cheap.
+4. **Each app its own identity, on both stores:** its own icon motif and accent colour (from the four schemes, never
+   the same pair twice in a row), its own screenshot style (layout, caption voice, background), a description written
+   for that app (the org block from §7.6 only at the end), never a shared subtitle, never a shared keyword pattern, and
+   a title of the form "Name: what it does" with no promotional words (§7.6 lint). The design system stays shared;
+   the store face doesn't.
+5. **Standard App Review note** (pasted per submission; `store/review-note.md` in each app, generated by
+   `serenity_tool store` from kit's template with the app's own lines filled in):
+   > This app is published by <seller name>, the organisation behind serenityapps, an open-source project by one
+   > developer that makes separate, single-purpose utility apps instead of one app with many tools. Each app has its
+   > own source repository (<repo URL>), works fully offline, has no account, ads, analytics or tracking, and needs no
+   > login to review. The optional in-app purchase is a one-time "supporter" tip that unlocks nothing; it is listed in
+   > Settings → Support and rate. <App-specific line: what the app does that iOS doesn't, and why any permission or
+   > background mode is used, e.g. "Background audio plays audible workout cues while the phone is locked.">
+6. **If Apple rejects an app under 4.2 or 4.3,** don't argue it twice: answer once with the note's facts, and if it's
+   rejected again, that app stays Android-only and the next iOS slot goes to the next app on the list.
 
 ---
 
@@ -1742,20 +1662,32 @@ goldens (one component, or up to three small ones, per PR). Every item that adds
 Every item whose done-when names an emulator, simulator or native behaviour proves it in the kit integration job
 (PLT-55), not by a one-off check; what can't run there is listed in `kit/docs/device-checks.md`.
 
+**Device protocol (critic round, CR-02).** The nightly agent has no phone. Anything that needs a real device (latency,
+screen-off runs, soaks, real reboots, accuracy against a physical reference) and any native-speaker review is a
+**maintainer protocol row**, never part of a done-when: kit rows in `kit/docs/device-checks.md`, app rows in the
+app's `docs/device-protocol.md` (each app spec lists them under "Maintainer protocol"), all summarised in
+`MAINTAINER.md`. Store-ready means everything except the protocol; the maintainer runs it on the test APK whenever he
+chooses (Q20). Reference devices are "the maintainer's own phones". Spikes measure on the emulator or the host with
+conservative defaults, and a protocol row confirms them later. Translation: pt wording is reviewed by the maintainer
+when he wants; es is machine-checked only, unless a reviewer is named (§7.10).
+
+**Status words (critic round).** "Retired (critic)": the item is cut; its id stays so references resolve.
+"Deferred until 3+ apps in a store": postponed, not planned.
+
 | Id | Repo | Item | Done when | Lands before | Was |
 | --- | --- | --- | --- | --- | --- |
 | **Platform + units** | | | | | |
 | PLT-1a | — | *maintainer*: create `kit` repo (§10) | repo exists | PLT-2 | PLT-1 |
-| PLT-1b | — | *maintainer*: create the platform bot, installed on selected repos, key as `platform-bot` environment secret (§3.5) | `PLATFORM_BOT_CLIENT_ID` variable and `platform-bot` environments exist | PLT-15a | PLT-1 |
-| PLT-1c | — | *maintainer*: rulesets on `main` + `release` environments (§3.6) | ruleset visible in kit, workflows, template, units | PLT-4a | new (SEC-01/02) |
+| PLT-1b | — | **Retired (critic, CR-05):** no platform bot; the nightly agent opens kit-bump PRs itself (§3.3) | — | — | PLT-1 |
+| PLT-1c | — | *maintainer*: run `scripts/create-repos.sh` (ruleset on `main` without code-owner review, `release` environments; §3.6, §10); after the first store release `--gates` (§7.11) | ruleset visible in kit, workflows, template, units | PLT-4a | new (SEC-01/02), reshaped (critic, CR-01/07) |
 | PLT-3a | wf, units | `build-android.yml` (throwaway signing) + `test-release.yml`, called from today's units on its current pins (DECISIONS-round1 #9) | units has a `test-build` APK on its releases page | the maintainer's Dec 24 request; reused by PLT-16a/d | new (ARC-03) |
-| PLT-2 | kit | Workspace skeleton: subtree-import design-system and app-core with history, path deps, lockstep 0.3.0, Flutter 3.50.4 / `^3.14.0`, `platform.yaml` v1, `apps.yaml`, `serenity_versions` (incl. `very_good_analysis`), empty `serenity_time`/`serenity_text` members, root CHANGELOG, `CODEOWNERS` (§7.11), ADRs `docs/decisions/0001–0007` (kit monorepo, lockstep version, lock-copy versioning, foundation layer, native sensors, background engine path, no Patrol) | `dart pub get` at root resolves; all imported tests pass locally | units B-items | PLT-2 (+ ARC-25) |
-| PLT-3 | wf | Reusable `ci.yml` supporting `kind: kit` and `kind: app`, coverage scope (§4), `apt-packages`; kit and units callers (replaces A1, G1 CI part, G10) | kit CI green through workflows; logs show 3.50.4; deleting a test turns it red | | PLT-3 |
+| PLT-2 | kit | Workspace skeleton: subtree-import design-system and app-core with history, path deps, lockstep 0.3.0, Flutter 3.50.4 / `^3.14.0`, `platform.yaml` v1, `policy.yaml`, `apps.yaml`, `serenity_versions` (incl. `very_good_analysis`), empty `serenity_time`/`serenity_text` members, root CHANGELOG, `policy.yaml` (§3.1, critic round), ADRs `docs/decisions/0001–0007` (kit monorepo, lockstep version, lock-copy versioning, foundation layer, native sensors, background engine path, no Patrol) | `dart pub get` at root resolves; all imported tests pass locally | units B-items | PLT-2 (+ ARC-25) |
+| PLT-3 | wf | Reusable `ci.yml` supporting `kind: kit` and `kind: app`, coverage scope (§4), `apt-packages`; kit and units callers (replaces A1, G1 CI part, G10); job names fixed so the ruleset's required check can name them (critic round) | kit CI green through workflows; logs show 3.50.4; deleting a test turns it red; the check name is written in `MAINTAINER.md` | | PLT-3 |
 | PLT-4a | kit | `serenity_tool check`, platform part (§3.2 incl. dev-dependency allowlist, transitive forbidden/licence scan, dual-SHA mode) | fixture apps with a skewed lock, a direct plugin, a wrong workflow SHA, an unlisted dev dependency each fail; a template-shaped app with `very_good_analysis` + `integration_test` passes | | PLT-4 |
 | PLT-4b | kit | `serenity_tool policy` (§13.4, layer rules incl. layer 3.5, name-clash rule, network-API and banned-entry-point scan, time-source rule, literal pref keys, `lib/src/native/` exclusion cap) | one failing fixture per rule; kit's "import everything" file compiles | | PLT-4 |
 | PLT-4c | kit | `serenity_tool each [--changed]` (replaces G11) | runs per member; `--changed` picks members whose files or dependencies changed | | PLT-4 |
 | PLT-5 | units, tpl | Move units and template to kit deps at one SHA; "moved" notes in old repos' READMEs (replaces G2) | both green; `serenity_tool check` green | UNT-1 | PLT-5 |
-| PLT-6 | roadmap | Amend ENGINEERING §1/§3/§10/§11/§12/§13.1 (if Q17)/§13.2 (kit SHA = the app pubspec `ref`, no SHA in `apps.yaml`; ARC-72)/§13.4, DECISIONS (kit monorepo, lock-copy versioning, Dependabot actions-only, testing.dart, adapters/ports + native exclusion, Clock rule, foundation packages, sensors_plus dropped, release cadence, gate paths), DELIGHT D24 large-media exception, BACKLOG ids → kit; DECISIONS lines link kit ADRs | merged | | PLT-6 |
+| PLT-6 | roadmap | Amend ENGINEERING §1/§3/§10/§11/§12 (goldens: 4 variants, critic CR-10)/§13.1 (if Q17)/§13.2 (kit SHA = the app pubspec `ref`, no SHA in `apps.yaml`; ARC-72)/§13.4, DECISIONS (kit monorepo, lock-copy versioning, Dependabot actions-only, testing.dart, adapters/ports + native exclusion, Clock rule, foundation packages, sensors_plus dropped, release cadence, gates only after the first store release (§7.11), the device-protocol line and reference devices = the maintainer's phones (CR-02), store release plan (§7.12)), DELIGHT D06/D24/D37 (device rows are protocol; large-media exception), ANTI-FEATURES supporter table and Q9 wording (iOS card without Rate, CR-04), NIGHTS ("build §7.5; Q9 pending; a different answer changes core only", CR-09), BACKLOG ids → kit; DECISIONS lines link kit ADRs | merged | | PLT-6 |
 | PLT-7 | — | *maintainer*: archive design-system and app-core (§10) | archived | | PLT-7 |
 | PLT-8 | kit | core 0.3: Result, Command0/1, ViewModelHost, AppScope, Log, installErrorHandlers (replaces G6); fix dropped future (G4); `serenity_time` `Clock` (+ `timer`/`periodic`) / `SystemClock` / `FakeClock.elapse`; core `IdGenerator` + `SeededIdGenerator` (round 3b) | 100% coverage; a periodic timer and a stopwatch advance together under `elapse`; v4 version/variant bits and uniqueness over 100k ids; NOTICE credits flutter/samples | UNT-2 | PLT-8 |
 | PLT-9a | kit | core: `KeyValueStore` (Result setters; `backedUp`/`deviceLocal`/`session` API, native parts in PLT-20), `PrefKey<T>` + codecs + `PrefStore` enum, `PickedFile` (replaces B1 part) | corrupt values → fallback + log; write failure; key format `<app>.v<N>.<name>` with a lowerCamelCase const name (policy fixture) | UNT-3 | PLT-9 |
@@ -1763,36 +1695,36 @@ Every item whose done-when names an emulator, simulator or native behaviour prov
 | PLT-9c | kit | core: `ShareService`, `ClipboardService` (`sensitive`), `SafeLauncher` (scheme policy + service-code refusal, §7.7; no punycode yet) | refused schemes and service codes tested | UNT-3 | PLT-9 |
 | PLT-9d | kit | core: `ScreenAwake`, `Haptics` (+ `haptics` flag), `LiveSourceLifecycle` | lifecycle debounce tests | UNT-3 | PLT-9 |
 | PLT-10 | kit | `serenity_text` v1: `LocaleNumberParser` (+ `ignoredSuffix`), `SignificantFormatter` (`DigitPrecision`), `foldForSearch`, `stableHash`, `RegionDefaults` (incl. distance and volume, round 3b) | parser table ≥40 cases en/pt/es ("1,000" bug fixed; "5 km", "1 1/2"); FNV-1a vectors; region table (US, GB, BR, PT, MX, ES, DE, LR); 100% | UNT-4, UNT-8, UNT-13 | UNT-4/UNT-8 kit parts |
-| PLT-11 | kit | serenity_test: golden variants, a11y suite, pump helpers, core fakes, `relaunch`, `expectPrefKeyContract`, `integration_test` dependency; ds goldens for existing components (replaces B10) | ds goldens committed; CI compares; a relaunch test reads back a value written before relaunch | UNT-3 (UNT-3 and UNT-11 use `relaunch`; round-2 review SE-115) | PLT-10 |
+| PLT-11 | kit | serenity_test: golden variants (4: light, dark, light at 2× text, high-contrast dark, plus a tablet helper; critic CR-10), a11y suite, pump helpers, core fakes, `relaunch`, `expectPrefKeyContract`, `integration_test` dependency; ds goldens for existing components (replaces B10) | ds goldens committed; CI compares; a relaunch test reads back a value written before relaunch | UNT-3 (UNT-3 and UNT-11 use `relaunch`; round-2 review SE-115) | PLT-10 |
 | PLT-12a | kit | ds W1 tokens + Lucide icons + `ASSETS.yaml` + `serenity_tool assets` + managed NOTICE block | assets check fails on a missing entry, a wrong hash, a disallowed licence | UNT-9 | PLT-11 (+ ARC-14) |
 | PLT-12b…h | kit | ds W1 components (incl. `SegmentedControl` fallback, accessible `SerenityToast`, `SerenityChip`, `BigReadout` announce rule, `SupportCard`), 1–3 per PR | each with goldens + a11y; toast stays while a screen reader is on (semantics test); segmented control switches to a radio list at 2× text | UNT-9 | PLT-11 |
 | PLT-13a | kit | core: Settings shell (4 core rows, ≤8 app rows asserted), About, Help, Diagnostics, shared strings en/pt/es (replaces B2, B4) | widget + a11y tests; Haptics row absent when `haptics: false` | UNT-14 | PLT-12 |
-| PLT-13b | kit | core: `SupporterStore` (in_app_purchase + fake), `SupportPromptPolicy` (rules a–e, §7.5), `SupportPromptSlot` (replaces B3) | policy tests (one session only, ignored = No thanks, never to supporters, `card: false`); real store untested until accounts; Play Billing verify (round-3 review hand-off, §3.3): the catalog's `releaseRuntimeClasspath` with `SupporterStore` wired lists no `com.google.android.gms` or `com.google.android.datatransport` artifact, or the PR adds the §3.3 fallback entry for the maintainer | UNT-14 | PLT-12 |
+| PLT-13b | kit | core: `SupporterStore` (in_app_purchase + fake), `SupportPromptPolicy` (rules a–e, §7.5), `SupportPromptSlot` (replaces B3) | policy tests (one session only, ignored = No thanks, never to supporters, `card: false`, no Rate button on iOS, CR-04); real store untested until accounts; Play Billing verify (§3.3): the catalog's `releaseRuntimeClasspath` with `SupporterStore` wired lists no `forbidden_native.android` group, or the PR applies the §3.3 fallback | UNT-14 | PLT-12 |
 | PLT-14a | tpl | Rebuild template per §6 on kit (replaces G9) | template app green on kit | first app repo creation | PLT-13 |
-| PLT-14b | kit | `serenity_tool sync` v1: managed files incl. `CODEOWNERS`, derived permissions, exported components, privacy manifest table, iOS compile switches, `background_entrypoints.dart` | fixture app per key; idempotent second run | first app repo creation | PLT-13 |
-| PLT-14c | kit | `serenity_tool new-app` (renames ids, fills placeholders, adds the `apps.yaml` line `{repo, state: building}` through the bot; ARC-72) | `gh repo create` + `new-app` in a scratch repo yields a green app | first app repo creation | PLT-13 |
-| PLT-14d | kit | `sync` round 3b keys: `android.remove`, `app_lock` derivations, `tests.android_unit` → `build-android` input, `assets/third_party_assets.json` from `ASSETS.yaml` + core licences page listing it | fixture app per key; `check` fails on `app_lock: true` without the `local_auth` allowlist entry and on an `android.remove` entry that another key derives | first app repo creation | new (round 3b) |
-| PLT-14e | kit | `sync` manages the whole `dependencies {}` block and `compileOptions` of `android/app/build.gradle.kts` (from the `android_app_dependencies` entries whose `when` matches, round-3 review ARC-74/SE-116); `check` compares it, and checks the Runner's Swift package references without writing them (round-3 review SE-117); `platform.yaml` `android_app_dependencies` + `forbidden_native_groups` (round-2 review SEC-30). Until it merges, both files are gate paths (§7.11) | an extra Maven line in a fixture app's `dependencies {}` fails `check` and `sync` restores it; a fixture with an extra remote SwiftPM reference and one with an extra local reference each fail `check` (`sync` doesn't write the pbxproj, SE-117); template app passes; second `sync` run idempotent; `when` selection (ARC-74/SE-116): units' generated block is empty except junit when `tests.android_unit` is set, a fixture notify app gets the desugaring line and `isCoreLibraryDesugaringEnabled = true` while one without `notify` gets neither, and an `apps: [steps]` entry isn't written into units; a `platform.yaml` entry with no `when` fails `check` | first app repo creation | new (SEC-30) |
-| PLT-15a | kit, wf | `release`, `fan-out-sync` (no token) and `fan-out-push` (per-repo token, `platform-bot` environment) jobs; `platform-pr.yml` in workflows; `apps.yaml` schema `{repo, state}` with no SHA, and fan-out skips `ahead` repos (ARC-72) | a kit version bump opens green bump PRs in units and template; the sync job's logs show no token; a `building` app whose `ref` is on a newer `main` SHA than the release gets no fan-out PR (job summary says "skipped: ahead") | | PLT-14 |
-| PLT-15b | kit, wf | Required `downstream` job on the PR's merge ref with `sync --candidate` (DECISIONS-round1 #10); `serenity_tool affected` (incl. `ahead`) + `platform-noop` label; `sync` no-downgrade and main-only rules (§3.3 rule 1a, ARC-72, SEC-31); kit ancestry step inline in `ci.yml` before `pub get`, running no kit code (bash, git, `yq`), required in apps and app-template (round-3 review SEC-31, round 4); `serenity_tool kit-ancestry` as the local equivalent; `migrate` scaffold | a kit PR that renames a used core API fails `downstream` until a codemod is added; an unaffected app's bump PR is labelled `platform-noop`; `sync --kit` to an ancestor of the app's `ref` fails; `affected` reports `ahead` for that fixture; a fixture app whose `ref` is an open kit PR's head SHA fails CI at the ancestry step, and the same fixture on a kit `main` SHA passes; a fixture whose pinned kit commit (not on `main`) patches `serenity_tool kit-ancestry` to exit 0 still fails CI; a fixture with an unknown SHA (`merge-base` exit 128) fails; a fixture whose lock `resolved-ref` differs from the pubspec `ref` fails; `sync --kit <open PR head SHA>` exits with "kit X is not on main" | | new (ARC-01/02) |
-| PLT-15c | kit | `scheduled.yml`: `outdated --min-age 7d` grouped PR, `lockdiff` required check (incl. added native artifacts from the `native-deps` job, SEC-30), `deps-health`; Dependabot for actions only with cooldown; `native-probe` as a workspace member with `sync`-written `android/`/`ios/` (round 4, architect Q2); the iOS part runs `xcodebuild -resolvePackageDependencies` after the config-only build and records SwiftPM binary targets (round 4, engineer notes) | a fixture lock gaining a native package fails `lockdiff` until approved; a fixture plugin bump that adds `com.google.android.gms:play-services-base` to its existing `android/build.gradle` is flagged as an added native artifact and fails `lockdiff` until approved, and fails `native-deps` outright as a forbidden group; a PR whose committed `native-deps.lock` is stale fails `native-deps`, and `lockdiff` passes with no artifacts present (it reads base and head `native-deps.lock` from git, round-3 review SE-118); a fixture version bump of an `app_direct_dependencies` plugin that adds a Maven artifact is flagged (it is in `native-probe`); `native-probe` resolves from the kit lock (no separate lock), `serenity_tool check` passes on it, its `android/`/`ios/` match what `sync` writes for a synthetic app with every capability, and a fixture `forbidden_native_exceptions` exclude reaches its Gradle block; the committed `native-deps.lock` has a `Package.resolved`-derived SwiftPM section (the file exists after `xcodebuild -resolvePackageDependencies`) and lists PDFium's XCFramework as a `swiftpm-binary` entry; a fixture plugin that adds a binary target, or changes its URL host, fails `lockdiff` until approved; deps-health warns on a fixture 10-month-old package | | new (SEC-04, ARC-11/24) |
-| PLT-16a | wf | `build-android` (size budget, effective-permission aapt2 diff, exported-components check, resolved native dependency check vs `forbidden_native_groups.android`, SEC-30) on top of PLT-3a (replaces A2) | units' diff and exported list match; units' `native-deps-android` artifact uploaded; units, with core's billing (`in_app_purchase` → Play Billing Library), passes the forbidden-groups check (round-3 review hand-off; PLT-13b verified it first); a fixture app with `com.google.firebase:firebase-analytics` in its classpath fails; with a fixture `forbidden_native_exceptions` `allow` entry (`via` a fixture artifact), the allowed artifact passes when every path goes through `via`, and a second fixture plugin pulling the same artifact fails (round 4, security Q2) | units 1.0 | PLT-15 |
-| PLT-16b | wf | `build-ios` (usage strings, background modes, linked frameworks vs usage keys, privacy symbol scan, resolved native dependency check over `Podfile.lock`/`Package.resolved` vs `forbidden_native_groups.ios`, SEC-30) (replaces A3) | units' unsigned `Runner.app` artifact; a fixture missing a reason fails; a fixture whose `Podfile.lock` lists `FirebaseCore` fails | units 1.0 | PLT-15 |
+| PLT-14b | kit | `serenity_tool sync` v1: managed files, derived permissions, exported components, privacy manifest table, iOS compile switches, `background_entrypoints.dart` | fixture app per key; idempotent second run | first app repo creation | PLT-13 |
+| PLT-14c | kit | `serenity_tool new-app` (renames ids, fills placeholders in the repo the script already created; adds the `apps.yaml` line `{repo, state: building}` in a normal kit PR; ARC-72) | `new-app` in a scratch repo made from the template yields a green app | compass (CR-06) | PLT-13 |
+| PLT-14d | kit | `sync` round 3b keys: `android.remove`, `app_lock` derivations, `tests.android_unit` → `build-android` input, `assets/third_party_assets.json` from `ASSETS.yaml` + core licences page listing it | fixture app per key; `check` fails on `app_lock: true` without the `local_auth` allowlist entry and on an `android.remove` entry that another key derives | compass (CR-06) | new (round 3b) |
+| PLT-14e | kit | **Retired (critic, CR-05a):** the app's `dependencies {}` block stays unmanaged; forbidden native artifacts are caught by the `build-android`/`build-ios` greps (§3.3); no `android_app_dependencies`, no pbxproj check | — | — | new (SEC-30) |
+| PLT-15a | kit, wf | **Retired (critic, CR-05d):** fan-out jobs, `platform-pr.yml` and the bot token. The kit `release` tag job moves to PLT-16d; the nightly agent bumps app kit refs itself (§3.3) | — | — | PLT-14 |
+| PLT-15b | kit, wf | Reshaped (critic, CR-05): kit ancestry step inline in `ci.yml` before `pub get`, running no kit code (bash, git, `yq`), required in apps and app-template (SEC-31, kept by the lead); `sync` main-only and no-downgrade rules (§3.3); `serenity_tool kit-ancestry` as the local equivalent. `downstream`, `affected`, `platform-noop` and `migrate` are **retired (critic)** | a fixture app whose `ref` is an open kit PR's head SHA fails CI at the ancestry step, and the same fixture on a kit `main` SHA passes; a fixture whose pinned kit commit (not on `main`) patches `serenity_tool kit-ancestry` to exit 0 still fails CI; a fixture with an unknown SHA (`merge-base` exit 128) fails; a fixture whose lock `resolved-ref` differs from the pubspec `ref` fails; `sync --kit <open PR head SHA>` exits with "kit X is not on main"; `sync --kit` to an ancestor of the app's `ref` fails | compass | new (ARC-01/02) |
+| PLT-15c | kit | **Deferred until 3+ apps in a store (critic, CR-05e):** `scheduled.yml` with `outdated --min-age 7d` and `deps-health`. **Retired (critic):** `lockdiff`, `native-probe`, `native-deps`. Kept now, inside PLT-3: Dependabot for GitHub Actions only, `cooldown: {default-days: 7}`, in kit and workflows | — | — | new (SEC-04, ARC-11/24) |
+| PLT-16a | wf | `build-android` (size budget, effective-permission aapt2 diff, exported-components check, forbidden-native grep over `./gradlew :app:dependencies --configuration releaseRuntimeClasspath`, §3.3) on top of PLT-3a (replaces A2); kit CI runs it on `catalog` | units' diff and exported list match; units, with core's billing (`in_app_purchase` → Play Billing Library), passes the grep (PLT-13b verified it first); a fixture app with `com.google.firebase:firebase-analytics` in its classpath fails | units 1.0 | PLT-15 |
+| PLT-16b | wf | `build-ios` (usage strings, background modes, linked frameworks vs usage keys, `PrivacyInfo.xcprivacy` equals the generated one, forbidden-native grep over `Podfile.lock`/`Package.resolved`) (replaces A3). The binary symbol scan is **deferred until 3+ apps in a store** (critic, CR-05e) | units' unsigned `Runner.app` artifact; a fixture missing a reason fails; a fixture whose `Podfile.lock` lists `FirebaseCore` fails | compass (CR-06) | PLT-15 |
 | PLT-16c | wf | `integration-test` (pseudo-locales, `app-path`, `system-events`, `runner`, `ios-simulator`) (replaces A4) | units' integration run with en-XA and ar-XB screenshots | UNT-3 (round 3b, sensors R7: per-item AC tests start there) | PLT-15 |
-| PLT-16d | wf | `test-release` with provenance attestation + `release` (replaces A5, G18) | `gh attestation verify` passes on the units test APK | units 1.0 | PLT-15 |
-| PLT-16e | wf | publish skeletons on the `release` environment (no `secrets: inherit`), `lint-workflows` (replaces A7, G19) | publish jobs skip green without secrets; zizmor clean | units 1.0 | PLT-15 |
+| PLT-16d | kit, wf | `release.yml` (tag + release from CHANGELOG) and the kit `release` job (moved from PLT-15a); `test-release` exists since PLT-3a. Provenance attestation is **deferred until 3+ apps in a store** (critic, CR-05e) (replaces A5, G18) | a version bump in units creates `v1.0.0` with its CHANGELOG section; a kit `platform:` bump creates `vX.Y.Z` | first store upload (CR-06) | PLT-15 |
+| PLT-16e | wf | publish skeletons on the `release` environment (no `secrets: inherit`), `lint-workflows` (replaces A7, G19) | publish jobs skip green without secrets; zizmor clean | first store upload (CR-06) | PLT-15 |
 | PLT-16f | kit | `serenity_tool store` + length checks (replaces G20) | fixture listing over a limit fails | units 1.0 | PLT-15 |
-| PLT-55 | kit, wf | Kit integration job: `catalog/integration_test/` host, `kit.yml` `integration` job (path-filtered + every release), Gradle JVM unit tests for pure Kotlin, iOS simulator job for Swift that runs there, `docs/device-checks.md` (SE-04, ARC-15) | a catalog integration test calling a platform channel that already exists in kit (core `ScreenAwake` or `Haptics`, PLT-9d) passes on API 34; deleting it turns the job red. The `bmgr` restore test belongs to PLT-20, which needs this host (round-2 review SE-113) | PLT-17 | new |
+| PLT-55 | kit, wf | Kit integration job: `catalog/integration_test/` host, `kit.yml` `integration` job (path-filtered + every release), Gradle JVM unit tests for pure Kotlin, iOS simulator job for Swift that runs there, `docs/device-checks.md` (SE-04, ARC-15) | a catalog integration test calling a platform channel that already exists in kit (core `ScreenAwake` or `Haptics`, PLT-9d) passes on API 34; deleting it turns the job red. The `bmgr` restore test belongs to PLT-20, which needs this host (round-2 review SE-113); `device-checks.md` is a maintainer protocol list, not a done-when (CR-02) | PLT-17 | new |
 | **compass, level** | | | | | |
 | PLT-17a | kit | `serenity_sensors` API (`TiltReading`, `GravitySample`, `Heading` with both axes, pitch, roll and timestamp), fakes, `CircularSmoother`/`Hysteresis`, `PointingAxisSelector` (round 3b) | fixture tests (flat, tilted, upright, landscape, 359°→0°); selector fixtures across the 55–65° band (no flapping) | CMP-2, LVL-2 (fakes only) | PLT-16 |
-| PLT-17b | kit | `serenity_sensors` Android native (rotation vector + accuracy, gravity, accel+mag fallback, display-rotation remap; both heading axes and event timestamps) + JVM unit tests of the remap + catalog emulator test (`adb emu sensor set`) | emulator test green incl. a 35° pitch tilt case for both axes; Android device heading check logged in device-checks | CMP-2 | PLT-16 |
-| PLT-18 | kit | `serenity_sensors` iOS native (`CMDeviceMotion` `.xMagneticNorthZVertical`: both heading axes, gravity with timestamp, accuracy, field magnitude; interface-orientation remap) | iPhone heading check vs a known landmark bearing logged | CMP-12, LVL-13 (iOS device checks; round 3b) | PLT-16 |
+| PLT-17b | kit | `serenity_sensors` Android native (rotation vector + accuracy, gravity, accel+mag fallback, display-rotation remap; both heading axes and event timestamps) + JVM unit tests of the remap + catalog emulator test (`adb emu sensor set`) | emulator test green incl. a 35° pitch tilt case for both axes; Android heading on a real phone is a `device-checks.md` protocol row (CR-02) | CMP-2 | PLT-16 |
+| PLT-18 | kit | `serenity_sensors` iOS native (`CMDeviceMotion` `.xMagneticNorthZVertical`: both heading axes, gravity with timestamp, accuracy, field magnitude; interface-orientation remap) | simulator build of the catalog with the native module; Swift remap unit-tested where it runs on the simulator; iPhone heading vs a landmark is a protocol row (CR-02) | CMP-12, LVL-13 | PLT-16 |
 | PLT-19 | kit | ds W2 incl. `SerenityNavigationBar` (2–4 content destinations) and `FreezeToggle` | goldens + a11y | CMP-3, LVL-4 (LVL-3 folded into LVL-4, round 3b) | PLT-16 (W2), LVL-3 |
 | PLT-20 | kit | `sync` v2: `deviceLocal` + `session` stores (Android prefs files + iOS backup-excluded files), managed backup rules with `backup.exclude` and `work/`, permissions with `max_sdk`, `android.tiles`, `files.open_with` | catalog restore test (`bmgr`) in the PLT-55 integration job (needs PLT-55; SE-113): deviceLocal and session back to defaults, settings kept; fixture manifests for tiles/max_sdk/open_with | LVL-5, LVL-8, SND-4 (before the first per-device key is written), MAG-9 (tiles); round 3b ids | MAG-9 sync part, new |
 | **magnifier** | | | | | |
 | PLT-21 | kit | `serenity_permissions` (layer 3.5) + `PermissionGate` + ds `PermissionCard` with start control (§7.3) (`locationApproximate` only if compass Q1) | tests for each state incl. not-asked-yet, permanently denied + resume | MAG-1 (and CMP-9 if compass Q1 = yes) | PLT-17 |
 | PLT-22a | kit | `serenity_camera`: `CameraService`, session (preview with `PreviewQuality`, torch + `torchState`, zoom, exposure, freeze, focus/lock, capture with `CaptureQuality` standard/high/max), `FakeCameraService`, lifecycle | catalog example; fake-driven tests of every `Result` path | MAG-0 | PLT-18 + magnifier §8.4 |
-| PLT-22b | kit | managed removal of RECORD_AUDIO/WRITE_EXTERNAL_STORAGE; ds W3 `CameraOverlayFrame`, `ZoomSlider`, `TorchToggle`; no-GPS check | release APK of a camera app lists only CAMERA (+ billing); no GPS tags in captures on both reference phones | MAG-0 | PLT-18 |
+| PLT-22b | kit | managed removal of RECORD_AUDIO/WRITE_EXTERNAL_STORAGE; ds W3 `CameraOverlayFrame`, `ZoomSlider`, `TorchToggle`; no-GPS check | release APK of a camera app lists only CAMERA (+ billing); an emulator capture carries no GPS EXIF (real phones: protocol row, CR-02) | MAG-0 | PLT-18 |
 | PLT-22c | kit | ds W3 `ResultSheet`, `NudgePad` (round 3b, sensors R3: moved from PLT-39) | goldens + a11y (each arrow a labelled button, repeat on long-press with a tap alternative) | MAG-2 (pan in MAG-3) | PLT-39 part |
 | PLT-23 | kit | `serenity_files` part 1: `PhotoPicker`, hardened `IncomingShare` (files + text, Android; §2.3 intake rules, names from `IdGenerator`); core `WorkDir`/`WorkSession` with manifest, `pendingSessions`, 24 h after last change (round 3b: in core) | fixture intents (file: URI refused, `../` display name, wrong MIME, over cap); pending-session restore test; expiry on `FakeClock` 24 h after the last `writeManifest` | MAG-6 | PLT-19 |
 | **qr** | | | | | |
@@ -1801,19 +1733,19 @@ Every item whose done-when names an emulator, simulator or native behaviour prov
 | PLT-26 | kit | `serenity_files` part 2: `FileSaver.saveAs` + `saveAllTo` (native SAF / UIDocumentPicker, " (2)" on name clashes), `GallerySaver` (gal); native `DocumentPicker` if Q17 = no | fake tests incl. a clash; catalog emulator SAF test; iOS simulator check logged | QR-7 (and so before IR-6) | QR-K2 (+ UX-43) |
 | PLT-27 | kit | `serenity_barcode` (flutter_zxing: reader, writer, `BarcodeContent`, PNG/SVG, `decodeImage` caps) + ds `WarningLine`, `CodePreview` | decode fixtures (QR, DataMatrix, EAN-13…), encode round trip incl. 4,200-char base45 at v40-L, >100 MP refused, fakes; goldens; host-run verified or moved to PLT-55 | QR-1 | QR-K3, bill-split's PLT-38 |
 | **sound-meter** | | | | | |
-| PLT-28a | kit | `serenity_mic`: `MicInput` + `MicSession` (source selection, actual rate), core `AudioSessionPolicy` (`playback`, `mixWithOthers`, `measure`, `record`; round 3b), iOS measurement Swift, `PcmFrame.clippedRatio`, `PcmWindow`, `LevelMeter` | LevelMeter/PcmWindow math tests; device check on two phones in `docs/perf.md` | SND-0 | PLT-20 + PLT-A5 |
+| PLT-28a | kit | `serenity_mic`: `MicInput` + `MicSession` (source selection, actual rate), core `AudioSessionPolicy` (`playback`, `mixWithOthers`, `measure`, `record`; round 3b), iOS measurement Swift, `PcmFrame.clippedRatio`, `PcmWindow`, `LevelMeter` | LevelMeter/PcmWindow math tests; emulator mic-input test (virtual mic) in PLT-55; real phones are protocol rows (CR-02) | SND-0 | PLT-20 + PLT-A5 |
 | PLT-28b | kit | core `StreamWorkerFactory` + `StreamWorker` + `InlineStreamWorker(Factory)`; ds W4 | spawn/push/back-pressure/dispose/error tests; goldens | SND-0 | new (ARC-07) |
 | PLT-29 | kit | `serenity_text` `CsvWriter` (formula-injection escaping on String cells, `num` cells never prefixed) | RFC 4180 + escaping table tests incl. `-2.5` as a number and `"-2.5"` as text | SND-8 | SND-8 kit part, habits' PLT-35 (CSV) |
 | **interval-timer** | | | | | |
-| PLT-30 | kit | `serenity_audio` engine: `AudioEngineFactory`, profiles (applying `AudioSessionPolicy`), loadAsset/loadBytes, play (loopFrames, protect), playAt, tone waveform, PcmSink, outputLatency, interruptions (`shouldResume`), 64 voices, `no_xiph_libs`; SoLoud licence audit; iOS `AUDIO_SESSION_MICROPHONE` switch | latency/jitter measured on the reference Android phone and logged; catalog iOS-simulator `measure` → `playback` → `record` switch test | INT-1 | PLT-21 + white-noise additions |
+| PLT-30 | kit | `serenity_audio` engine: `AudioEngineFactory`, profiles (applying `AudioSessionPolicy`), loadAsset/loadBytes, play (loopFrames, protect), playAt, tone waveform, PcmSink, outputLatency, interruptions (`shouldResume`), 64 voices, `no_xiph_libs`; SoLoud licence audit; iOS `AUDIO_SESSION_MICROPHONE` switch | scheduling jitter measured on the emulator and logged as a baseline; catalog iOS-simulator `measure` → `playback` → `record` switch test; real-phone latency is a protocol row (CR-02) | INT-1 | PLT-21 + white-noise additions |
 | PLT-31a | kit | `serenity_audio` `CueScheduler` (maxPending), `keepAlive`, `duckOthersDuring`, `SerenitySounds` | 400 BPM × 4 cap test on `FakeAudioEngine` with `FakeClock` | INT-3 | PLT-A2 |
-| PLT-31b | kit | `BackgroundPlayback` + `AudibleSession` (only caller of keepAlive; events incl. `becomingNoisy`, round 3b) + sync `audio.background` (MainActivity) | session event tests incl. becoming-noisy; survives screen-off 30 min on device (device-checks) | INT-6 | PLT-22 (BackgroundPlayback) + ARC-08 |
+| PLT-31b | kit | `BackgroundPlayback` + `AudibleSession` (only caller of keepAlive; events incl. `becomingNoisy`, round 3b) + sync `audio.background` (MainActivity) | session event tests incl. becoming-noisy; emulator run with the screen off for 5 min keeps the FGS and session alive; 30 min on a real phone is a protocol row (CR-02) | INT-6 | PLT-22 (BackgroundPlayback) + ARC-08 |
 | PLT-32a | kit | `serenity_time` `SegmentClock` (v-tagged `ClockSnapshot` + fixtures) | every transition, skip/back, extend, restore across boundaries on FakeClock; format fixtures | INT-3 | PLT-A1 |
 | PLT-32b…e | kit | ds W5 part 1 (`TimerRing`, `PhaseList`, `Stepper`, `DurationPicker`, `TransportControls`, `TimerReadout`, `ReorderList`, `SwatchPicker`, `VolumeSlider`), 1–3 per PR | goldens + a11y each | INT-3, INT-4 | PLT-22 (W5) + PLT-A4 |
 | PLT-33 | kit | `serenity_db`: `DatabaseOpener`, migrate, transaction, export/replace, WAL, busy_timeout, change counter, `MigrationHarness`, `SoftDelete` | harness test with two fixture schemas; soft-delete purge test | INT-7 | PLT-23 |
-| PLT-34 | kit | `serenity_audio` `SpeechRenderer` (native TTS to file, silence trim, `stableHash` cache) + sync `audio.speech` | fake tests; device check en/pt/es | INT-10 | PLT-A3 |
+| PLT-34 | kit | `serenity_audio` `SpeechRenderer` (native TTS to file, silence trim, `stableHash` cache) + sync `audio.speech` | fake tests; emulator render in en (pt/es voices: protocol row, CR-02) | INT-10 | PLT-A3 |
 | **focus-timer** | | | | | |
-| PLT-35a | kit | `serenity_notify` v1: `Notifier` (full `NotifyContent` incl. chronometer and `timeoutAfter`, `DeliveryTiming`, Android `authenticationRequired`), channels, `exactAlarmState` | fake + catalog emulator tests (a `timeoutAfter` notification is gone after its time with the app killed); the catalog release build with `serenity_notify` succeeds (desugaring entry and flag written by the `when` rule, round-3 review SE-116) | FOC-4 | PLT-24 + focus-timer R2 |
+| PLT-35a | kit | `serenity_notify` v1: `Notifier` (full `NotifyContent` incl. chronometer and `timeoutAfter`, `DeliveryTiming`, Android `authenticationRequired`), channels, `exactAlarmState` | fake + catalog emulator tests (a `timeoutAfter` notification is gone after its time with the app killed); the catalog release build with `serenity_notify` succeeds (desugaring line in the catalog's `dependencies {}` and the flag derived by sync, §6; the package README gives apps the same line) | FOC-4 | PLT-24 + focus-timer R2 |
 | PLT-35b | kit | `RollingScheduler` with priorities, `ReconcileResult`, `lastKeptNote` (round 3b) | reconcile tests (budget, priorities, tz change, past occurrences, truncation note on the last kept one, `scheduledUntil`) | FOC-4 | PLT-24 |
 | PLT-35c | kit | sync `exact_alarm` (none/schedule/use) + `ios.time_sensitive` | manifest fixtures | FOC-4 | PLT-24 |
 | PLT-35d | kit | ds `BarChart` | goldens | FOC-7 | PLT-24 |
@@ -1823,7 +1755,7 @@ Every item whose done-when names an emulator, simulator or native behaviour prov
 | **tuner, white-noise**: no new platform items (PLT-19, PLT-21, PLT-28, PLT-30–32 cover them) | | | | | |
 | **voice-recorder** | | | | | |
 | PLT-37 | kit | `serenity_mic` `Recorder`: crash-safe ADTS, `recover`, native remux/trim, WAV header repair (after VR-0) | fixture partial ADTS file remuxes in the PLT-55 catalog emulator test | VR-4 | VR-K1 |
-| PLT-38 | kit | `serenity_audio` `FilePlayer` (`SoloudFilePlayer`) + `serenity_files` `FreeSpace` | fakes; device check logged; if VR-0 picks just_audio, this PR ships the interface only and adds the conditional allowlist line | VR-6 | VR-K2 |
+| PLT-38 | kit | `serenity_audio` `FilePlayer` (`SoloudFilePlayer`) + `serenity_files` `FreeSpace` | fakes; long-file playback on the emulator (real phone: protocol row); if VR-0 picks just_audio, this PR ships the interface only and adds the conditional allowlist line | VR-6 | VR-K2 |
 | PLT-39 | kit | ds W7 (`DraggableHandle` with loupe option, `ProgressPanel`; `NudgePad` moved to PLT-22c in round 3b) | goldens + a11y (slider semantics) | VR-4 | PLT-26 |
 | PLT-39b | kit | ds `RecentlyDeletedList`, `MissingMediaGroup`, and the types `TrashRow`, `RecentlyDeletedLabels`, `MissingMediaLabels` (all defined in `serenity_ui`; count labels are `String Function(int)`, round-3 review UX note); `serenity_time` `TrashRetention`; core builds the two label objects in `CoreLocalizations` (ICU plural messages in en/pt/es) + `RecentlyDeletedSection` (round 3b; seam per ARC-73) | goldens + a11y; retention tests on `FakeClock` (day 29 kept, day 30 purged); plural tests: `deletedDaysAgo` and `groupTitle` for 0, 1, 2 and 5 in en, pt and es match the ARB plural messages; policy green: no `serenity_core` import under `packages/serenity_ui` | VR-7 | new (camera 11, data 13) |
 | **image-resizer** | | | | | |
@@ -1845,7 +1777,7 @@ Every item whose done-when names an emulator, simulator or native behaviour prov
 | PLT-48 | kit | ds W9 part 2 (`QuickAddChips`) | goldens | BSP-3 | PLT-32 |
 | **pdf-tools** | | | | | |
 | PLT-49a | kit | `serenity_pdf` writer on `pdf`: `imagesToPdf` (JPEG passthrough), `PageLayout`, `PageSizeDefaults` (round 3b split; `ThumbnailGrid` moved to PLT-40b; PDFium size is pdf-tools' PDF-E0) | 100 JPEG pages round-trip with peak memory logged; JPEG bytes unchanged inside the PDF | PDF-1 | PLT-29 + PDF-K1 (reshaped, ARC-10) |
-| PLT-49c | kit, wf | `serenity_tool`: `network_dependency_exceptions` checks (`via`, `apps`, `review_by`, upstream `importers` set, widened to `dart:io` `HttpClient`/`Socket`/`RawSocket`/`SecureSocket`/`WebSocket`; §3.1–3.2) + the PLT-54 hook (round 3b, camera request 2); `build-android.yml` network tree-shaking step, required for any app with an entry (§4; round-2 review SEC-29). PDF-E0 runs the step once on a scratch app first. Control baseline first (round-3 review SE-119): run `flutter build apk --release --target-platform android-arm64 --analyze-size` on the unmodified template app and record the `dart:_http`/socket libraries and classes it retains in kit's `tree-shake-baseline.json` (`{flutter, retained}`; empty if none, then the original "none at all" rule stands; round 4, architect Q1: a kit gate path, regenerated by `serenity_tool tree-shake-baseline --write` on a synced template clone, checked by kit's `tree-shake-baseline` job) | the unmodified template app passes the step; a kit PR that bumps `platform.flutter` without regenerating the baseline fails; fixtures: `http` via an unlisted package, in an unlisted app, an expired entry, a new importer file and a new `dart:io` `HttpClient(` use in a `via` source each fail; a fixture app whose release build retains `package:http` code (it calls `Pdfrx.createHttpClient`) fails the tree-shaking step, and the same app without that call passes | PDF-1 | new |
+| PLT-49c | kit | Reshaped (critic, CR-05b): `check` honours a `policy.yaml` `network_dependency_exceptions` entry `{package, apps, adr}` (a listed package in any other app's lock fails); the pdf-tools ADR and the one-time `--analyze-size` check are pdf-tools' PDF-E0/PDF-1. **Retired (critic):** `tree-shake-baseline.json` and its job, the build-android tree-shaking step, `via`/`importers`/`review_by` | fixtures: `http` in an unlisted app fails; the same app listed passes | PDF-1 | new |
 | PLT-50 | kit | core `UndoableList`; `serenity_files` iOS "Open in" forwarding | tests; iOS simulator open-in check | PDF-3 | PDF-K2 (DocumentPicker is in core since PLT-9b; handles/nudge since PLT-39) |
 | PLT-51 | — | **Retired in round 3** (ARC-10): `stampStrokes`, `rasterCompress`, `composeToFile`, page text and the PDFium spike are pdf-tools app items | — | — | PDF-K3 |
 | **meds** | | | | | |
@@ -1855,10 +1787,12 @@ Every item whose done-when names an emulator, simulator or native behaviour prov
 | **doc-scanner** | | | | | |
 | PLT-53 | kit | `serenity_image` `ImagePrimitives`, `perspective` (out size, maxPixels), `filter` | rectify and filter golden-image tests; 100% | DS-1 | PLT-30 + DS-K1 (`QuadEditor` moved to doc-scanner) |
 | **Recurring** | | | | | |
-| PLT-54 | kit | Monthly: Flutter + plugin upgrade release (first in Feb 2027), run with the PLT-55 integration job and `device-checks.md`; compare pdf-tools' PDFium pin with the newest `bblanchon/pdfium-binaries` release and assert no `-v8` archive (SEC-10); out-of-band release when Chrome stable notes list PDFium security fixes; the `network_dependency_exceptions` importer-set check on the upgraded sources (PLT-49c) | fan-out PRs green | recurring | PLT-33 |
+| PLT-54 | kit | Monthly: Flutter + plugin upgrade release (first in Feb 2027), taking only upstream versions published ≥7 days earlier (SEC-04), run with the PLT-55 integration job; the plugin 12-month dates of §2.2.1; compare pdf-tools' PDFium pin with the newest `bblanchon/pdfium-binaries` release and assert no `-v8` archive (SEC-10); out-of-band release when Chrome stable notes list PDFium security fixes; re-run pdf-tools' `--analyze-size` check (no `package:http` retained). Then the agent's kit-bump PRs per app (§3.3). Kit `device-checks.md` rows that the upgrade touches go to the maintainer protocol | kit release green; bump PRs green in every built app | recurring | PLT-33 |
 
-Order of play: PLT-3a first (test APK), then PLT-1…16 interleave with units B-items (units 1.0 = PLT-16 done + its
-release item); PLT-55 before compass. Then each app's own items start after the PLT items listed under it. Apps reuse
+Order of play (critic round, CR-06): PLT-3a first (test APK). **Units 1.0 needs only** PLT-1a, 1c, 2, 3, 4a, 4b, 5,
+6, 8, 9a, 9c, 9d, 10, 11, 12a, 12b…h, 13a, 13b, 14a, 14b, 16a, 16c, 16f: about 27 platform PRs, then units' 21 UNT
+items, so units 1.0 is roughly 48 PRs from today (about 7–10 nights at 5–7 merged PRs a night, with no failed
+nights). PLT-4c, 7, 9b, 14c, 14d, 15b, 16b and 55 land before compass; 16d and 16e before the first store upload. Then each app's own items start after the PLT items listed under it. Apps reuse
 everything above them: tuner needs PLT-19/21/28/30; white-noise PLT-30/31/32 (+14d for its sound credits); water
 PLT-33/35/42a/42b/43–46; bill-split PLT-21–24/27/29/33/39b; meds PLT-33/35/39b/42a/42b/43–46/49b/52b; doc-scanner
 PLT-21–24/26/28b/39/39b/40/41/49a/53. habits also needs PLT-39b (Recently deleted).
@@ -1869,10 +1803,13 @@ PLT-21–24/26/28b/39/39b/40/41/49a/53. habits also needs PLT-39b (Recently dele
 
 1. **Create one `kit` repo for all shared packages and archive `design-system` and `app-core` after the move?**
    Recommended: yes. One SHA per app, skew becomes impossible, one CI. History is kept (subtree import).
-2. **Create the `serenityapps-platform-bot` GitHub App (§3.5) so platform updates open PRs in every app?**
-   Recommended: yes. A personal token expires with you and its PRs come from your account; an App is scoped to the org.
-3. **Let the nightly session merge green platform-bump PRs like its own PRs, except those that touch a gate path
-   (Q13)?** Recommended: yes (extends your Dec 24 "Yes, auto-merge"; production releases still wait for your click).
+2. ~~Create the `serenityapps-platform-bot` GitHub App?~~ **Retired (critic, CR-05):** no bot; the nightly agent
+   opens the kit-bump PR in each app itself (§3.3).
+3. **(Critic round, CR-01) Until the first store release, let nights merge everything on green CI with no
+   code-owner review at all, keeping the dual-SHA check that stops a PR from relaxing the rules that judge it?**
+   Recommended: yes. It is your Dec 24 "Yes, auto-merge" applied to platform work too; as gated before, about 20 of
+   the first 35 platform PRs would have waited for you. Test APKs are throwaway-signed and reach no users;
+   production releases still wait for your click.
 4. **iOS home-screen widgets and share extensions need App Group IDs, and focus-timer/meds' time-sensitive
    notifications need an entitlement, all in the Apple Developer account; ship those on Android first and add iOS
    once the Apple account exists?** Recommended: yes; nothing else waits on it (iOS "Open in" for PDFs and images
@@ -1892,8 +1829,11 @@ Added in round 3 (from the round-1 reviews; each is already the default in this 
 
 9. **Adopt the six supporter-prompt fixes from ANTI-FEATURES as the default for every app** ("No thanks", price and
    "one-time" on the button, ≥10 min over ≥3 sessions on ≥2 days and not on install day, only at a natural break, a
-   non-blocking card shown in one session only, never to supporters, always reachable from Settings)? Recommended:
-   yes. §7.5 already builds them; without your yes 20 specs say "pending".
+   non-blocking card shown in one session only, never to supporters, always reachable from Settings), with the
+   card's buttons "Support · price once" / "Rate on Google Play" / "No thanks" on Android and only "Support · price
+   once" / "No thanks" on iOS (critic CR-04: Apple 5.6.1 treats an unrequested Rate button as a custom review
+   prompt; Rate stays in Settings there)? Recommended: yes. §7.5 already builds them; without your yes 20 specs say
+   "pending".
 10. **Show no unrequested supporter card in meds (Support, Rate and Restore stay in Settings)?** Recommended: yes.
     Asking for money next to dose actions feels wrong, and meds has no clear natural break.
 11. **Write "pt" as Brazilian Portuguese and "es" as neutral Latin American Spanish for 1.0 copy and regional
@@ -1902,18 +1842,21 @@ Added in round 3 (from the round-1 reviews; each is already the default in this 
 12. **Let thin plugin adapters (≤20-line ports in `lib/src/native/`, no branches) skip the 100% unit-coverage gate,
     only when the kit's emulator/simulator integration job covers them?** Recommended: yes. Without it the gate can't
     pass for the camera, audio, barcode, mic and image packages, and the nightly agent would be pushed to weaken it.
-13. **Make yourself the required code owner for the gate paths (§7.11: the policy tool, `platform.yaml`, allowlists,
-    package pubspecs, workflows, each app's `serenity.yaml` and `.github/`), with the nightly agent never merging a
-    PR that touches them?** Recommended: yes. It's a few PRs a month (mostly `app.yml` after a workflows bump; §10 has
-    a one-line command to approve a whole batch), and it's the only thing that stops a mistaken or manipulated night
-    from shipping a dependency to every app.
+13. **(Rewritten in the critic round, CR-01) From the first store release, make yourself the required code owner
+    of only `kit/policy.yaml` (allowlists, forbidden lists, exceptions) and the workflows repo's `publish-play.yml`,
+    `publish-appstore.yml` and `release.yml`, reviewed in one weekly batch, with the nightly agent never merging
+    those PRs but never waiting on them either (later items build on `main`)?** Recommended: yes. These files decide
+    what may ship; tool code, package pubspecs and `serenity.yaml` are already judged by the forbidden-package,
+    licence and aapt2 permission checks. Expect a handful of such PRs a month once apps are in the stores (about
+    10 minutes a week), not the 60+ the round-3 gate list would have meant while building.
 14. **Keep store credentials only in each app's `release` environment (readable only from `main`, every publish
     waits for your approval, internal and TestFlight included), and give the Play service account release
     permission for internal and testing tracks only, promoting to production yourself in Play Console?**
     Recommended: yes. A leaked CI credential then can't reach users' phones.
 15. **Batch shared-platform releases (at most weekly, at an app's release candidate, or for a fix a released app
     needs), and let the app being built use the newest green shared code without a release?** Recommended: yes. It
-    keeps bump PRs and CI runs across 20 apps manageable, and nothing waits for a release mid-build.
+    keeps the agent's kit-bump PRs and CI runs across 20 apps manageable, and nothing waits for a release
+    mid-build.
 16. **At store setup, check Google's Play SDK Index / guidance for the Play Billing Library before answering "no data
     collected" in Data safety?** Recommended: yes. No official data-disclosure page for `com.android.billingclient`
     was found on Dec 25, so the answer is unconfirmed rather than wrong.
@@ -1922,20 +1865,56 @@ Added in round 3 (from the round-1 reviews; each is already the default in this 
     from 2025-11-21, but `file_selector_android` was released 2026-12-21 and `file_selector_ios` 2026-10-17; the
     code that actually runs is maintained. If no, `DocumentPicker` goes native (~80 lines) in PLT-26.
 
+Added in the critic round (each is the default in this spec, so builds never wait on them):
+
+18. **Open both store accounts, Google Play and Apple, as your LTDA (an organisation), before buying either? It
+    needs a free D-U-N-S number.** Recommended: yes. Google Play makes personal accounts created after Nov 2023 run
+    a closed test with at least 12 opted-in testers for 14 days before production, per app **(verify the current
+    Play Console wording)**, which across 20 apps is a large recruiting and time cost; organisation accounts are
+    exempt. It also settles meds' Apple 5.1.1(ix) question (medical apps from an organisation) and shows the same
+    seller name on every app.
+19. **Publish all 20 on Google Play first, and on the App Store only the ten with a real iOS gap (§7.12: sound-meter,
+    interval-timer, focus-timer, metronome, tuner, white-noise, image-resizer, habits, bill-split, pdf-tools), at
+    most one new iOS app every two weeks, each with its own icon, colours, screenshots and description and a
+    standard App Review note?** Recommended: yes. One developer account sending 20 look-alike utilities to Apple
+    risks 4.3 rejections, and repeated spam findings can end the account and all 20 apps with it. The other nine,
+    meds included, stay Android-only unless you ask after the first iOS approvals.
+20. **Run a short device protocol per app on its test APK (cold start, a locked-screen run, the app's own soak
+    where it has one; checklist in `MAINTAINER.md` and each app's `docs/device-protocol.md`), whenever you choose,
+    with "store-ready" not waiting for it? Reviews of pt wording are yours when you want them; es is machine-checked
+    only unless you name a reviewer.** Recommended: yes. The nightly agent has no phone and nobody on the project is
+    a native Spanish speaker; the alternative is dropping the device rows. About 15–30 minutes per app, plus
+    unattended soaks (white-noise overnight, meds 7 days) on the few apps that have one. A store release waits only
+    for the protocol rows its app spec marks as release gates (meds).
+21. **Ship steps on Android only for 1.0 (no iOS build in the App Store)?** Recommended: yes. Apple Health already
+    counts steps on every iPhone, the steps spec calls iOS its weakest case, and leaving it out lowers the 4.3 risk
+    for the rest (steps Q2).
+22. **You held back the period tracker because you "don't want that risk yet". A medication reminder where a missed
+    alert can cause harm carries at least as much risk. Keep meds in the 20 (built last, Android only, not in the
+    store until your own device protocol has passed once), or swap it for the next-ranked idea (breathing timer or
+    video compressor)?** Recommended: keep it on those terms; otherwise swap. Details in meds Q1.
+
 ---
 
 ## 10. gh commands (for the maintainer)
 
-Round 2 adds no repositories: `serenity_time`, `serenity_text` and `serenity_barcode` are packages inside `kit`.
-Round 3 adds none either; it adds the repo settings in §3.6 (rulesets, environments) and a batch-approve command.
+Critic round (CR-07): every repo and its settings come from one script in the roadmap repo,
+[`scripts/create-repos.sh`](../scripts/create-repos.sh). Run it once, now (it skips repos that exist, so a re-run is
+safe). It creates `kit` (public, no template) and the 19 app repos from `serenityapps/app-template` with the
+descriptions below, then applies the `main` ruleset (§3.6) to kit, workflows, app-template, units and every app repo
+and creates the `release` environment (reviewer: you, `main` only) in units and every app repo. Store secrets are added
+later, per app, at store setup (`MAINTAINER.md`). `app-template` is already a template repository (`is_template: true`,
+checked Dec 25); if it ever isn't: `gh repo edit serenityapps/app-template --template`.
 
-`app-template` is already marked as a template repository (GitHub API `is_template: true`, checked Dec 25). If it
-ever isn't: `gh repo edit serenityapps/app-template --template`.
-
-**Now** (before PLT-2):
 ```sh
-gh repo create serenityapps/kit --public --description "Shared Flutter packages for serenityapps: design system, app core and device capabilities, one version for every app"
+gh auth status                        # must show the serenityapps admin account
+cd roadmap && ./scripts/create-repos.sh
+REQUIRED_CHECKS="ci / ci" ./scripts/create-repos.sh   # later, once PLT-3 names the CI check (MAINTAINER.md)
+./scripts/create-repos.sh --gates     # after the first store release only (§7.11)
 ```
+
+Repos exist from day one, which is harmless now: nothing pushes to an app repo until its first item, and the app's
+`new-app` PR (PLT-14c) rewrites the template content when the app starts.
 
 **After PLT-5 is merged** (PLT-7; archived repos stay readable, so old pins keep working):
 ```sh
@@ -1943,41 +1922,8 @@ gh repo archive serenityapps/design-system --yes
 gh repo archive serenityapps/app-core --yes
 ```
 
-**App repos (round 3, ARC-23): create each repo when its app starts**, after PLT-14 (rebuilt template), so it
-starts from the current template and doesn't sit receiving bump PRs for months. A repo joins `apps.yaml` (and so
-fan-out) only when its `new-app` PR has merged. After creating one: add it to the bot's installation (§3.5 step 6)
-and give it the ruleset and `release` environment (§3.6). The commands, in build order:
-```sh
-gh repo create serenityapps/compass --public --template serenityapps/app-template --description "Private, ad-free compass. Open source, no data collected."
-gh repo create serenityapps/level --public --template serenityapps/app-template --description "Bubble level, ruler and protractor kit. Open source, ad-free, no data collected."
-gh repo create serenityapps/magnifier --public --template serenityapps/app-template --description "Magnifier with torch, freeze and contrast filters. Open source, ad-free, no data collected."
-gh repo create serenityapps/qr --public --template serenityapps/app-template --description "QR and barcode scanner and generator with safe link preview. Open source, ad-free, no data collected."
-gh repo create serenityapps/sound-meter --public --template serenityapps/app-template --description "Sound level meter (dB). Open source, ad-free, no data collected."
-gh repo create serenityapps/interval-timer --public --template serenityapps/app-template --description "Interval, HIIT and Tabata timer. Open source, ad-free, no data collected."
-gh repo create serenityapps/focus-timer --public --template serenityapps/app-template --description "Focus (pomodoro) timer. Open source, ad-free, no data collected."
-gh repo create serenityapps/metronome --public --template serenityapps/app-template --description "Precise metronome. Open source, ad-free, no data collected."
-gh repo create serenityapps/tuner --public --template serenityapps/app-template --description "Chromatic instrument tuner. Open source, ad-free, no data collected."
-gh repo create serenityapps/white-noise --public --template serenityapps/app-template --description "White noise and sleep sounds mixer. Open source, ad-free, no data collected."
-gh repo create serenityapps/voice-recorder --public --template serenityapps/app-template --description "Simple voice recorder. Open source, ad-free, no data collected."
-gh repo create serenityapps/image-resizer --public --template serenityapps/app-template --description "Image resizer and photo info (EXIF/GPS) remover. Open source, ad-free, no data collected."
-gh repo create serenityapps/habits --public --template serenityapps/app-template --description "Habit tracker. Open source, ad-free, no data collected."
-gh repo create serenityapps/steps --public --template serenityapps/app-template --description "Step counter. Open source, ad-free, no data collected."
-gh repo create serenityapps/water --public --template serenityapps/app-template --description "Water reminder and tracker. Open source, ad-free, no data collected."
-gh repo create serenityapps/bill-split --public --template serenityapps/app-template --description "Bill splitter with tip helper. Open source, ad-free, no data collected."
-gh repo create serenityapps/pdf-tools --public --template serenityapps/app-template --description "PDF merge, split, reorder, compress and sign, on device. Open source, ad-free, no data collected."
-gh repo create serenityapps/meds --public --template serenityapps/app-template --description "Medication reminder. Open source, ad-free, no data collected."
-gh repo create serenityapps/doc-scanner --public --template serenityapps/app-template --description "Document scanner to PDF, on device. Open source, ad-free, no data collected."
-```
-Flags checked against the [gh manual](https://cli.github.com/manual/gh_repo_create) and local `gh 2.89.0 --help`
-(`--public`, `--template/-p`, `--description/-d`; non-interactive creation needs a name and a visibility flag).
-
-**Approve a batch of gate-path bump PRs (round 3, Q13)**, after you've reviewed the kit PR that caused them
-(replace `X.Y.Z`; flags checked with local `gh search prs --help` and `gh pr review --help`):
-```sh
-gh search prs --owner serenityapps --state open --head platform/kit-X.Y.Z --json repository,number \
-  --jq '.[] | "\(.repository.nameWithOwner) \(.number)"' |
-  while read -r repo n; do gh pr review "$n" --repo "$repo" --approve; done
-```
+Flags checked against local `gh 2.89.0 repo create --help` (`--public`, `--template/-p`, `--description/-d`;
+non-interactive creation needs a name and a visibility flag). The round-3 batch-approve loop is gone (CR-01).
 
 ---
 
@@ -1987,409 +1933,74 @@ gh search prs --owner serenityapps --state open --head platform/kit-X.Y.Z --json
 - iOS AGC/measurement mode with `record` and our Swift session setup (PLT-28); `record` AAC stream + pause + amplitude (VR-0 → PLT-37).
 - Licences of SoLoud's bundled third-party sources with `no_xiph_libs` (PLT-30); PDFium licence text (pdf-tools).
 - Placing vector strokes on an existing PDF page with raw PDFium bindings, and a file writer for `composeToFile` in
-  `pdfrx_engine` (now pdf-tools app items, round 3).
-- (round 3) `pdf` embeds JPEG bytes without re-encoding and writes a ToUnicode map for embedded TTF fonts (PLT-49).
-- (round 3) Environment secrets readable by a called reusable workflow job that declares `environment:` (PLT-16e).
-- (round 3) `record` 7.2.0's iOS option to leave `AVAudioSession` alone (PLT-28a); `AUDIO_SESSION_MICROPHONE=0`
-  for audio_session 0.2.4 under SwiftPM (PLT-30); linked-API purpose-string rules for App Store processing (first
+  `pdfrx_engine` (pdf-tools app items).
+- `pdf` embeds JPEG bytes without re-encoding and writes a ToUnicode map for embedded TTF fonts (PLT-49); peak memory
+  for 100 × 12 MP JPEG pages (PLT-49a); its ToUnicode CMap format being simple enough for `PdfTextOracle` (PLT-49b).
+- Environment secrets readable by a called reusable workflow job that declares `environment:` (PLT-16e).
+- `record` 7.2.0's iOS option to leave `AVAudioSession` alone (PLT-28a); `AUDIO_SESSION_MICROPHONE=0` for
+  audio_session 0.2.4 under SwiftPM (PLT-30); linked-API purpose-string rules for App Store processing (first
   TestFlight upload).
-- (round 3) flutter_local_notifications exposing Android 12+ `setAuthenticationRequired` on actions (PLT-35a).
-- (round 3) Host (`ubuntu-latest`) availability of zxing-cpp, SoLoud and `flutter_image_compress` under
-  `flutter test` (each item's spike, §2).
-- (round 3) Monotonic uptime across backgrounding for `AppLockGate` on both platforms (PLT-52b).
-- (round 3b) `pdf` 3.14.0 holding the whole document in memory: peak for 100 × 12 MP JPEG pages (PLT-49a); its
-  ToUnicode CMap format being simple enough for `PdfTextOracle` (PLT-49b).
-- (round 3b) `audio_session` 0.2.4 exposing a becoming-noisy stream on both platforms (PLT-31b; iOS maps it from a
-  route change with reason `oldDeviceUnavailable`); flutter_local_notifications 23.2.0 exposing
+- flutter_local_notifications exposing Android 12+ `setAuthenticationRequired` on actions and
   `AndroidNotificationDetails.timeoutAfter` (PLT-35a).
-- (round 3b) Fully-qualified class names of flutter_foreground_task 11.0.3's `RebootReceiver` and `RestartReceiver`
-  for `android.remove` (VR item that adds the FGS).
-- `com.android.vending.BILLING` added by the Billing Library; Apple guideline number for Restore; store text
-  length limits (PLT-13/16).
-- (round-3 review) Whether the Play Billing Library pulls any `com.google.android.gms` or
-  `com.google.android.datatransport` artifact transitively (PLT-13b; fallback in §3.3 "Play Billing").
-- (round-3 review SE-119) What a plain Flutter 3.50.4 release build retains of `dart:_http`/socket code with no
-  networking package (the PLT-49c control baseline).
-- (round 4, engineer note) Whether `flutter build ios --config-only` alone writes `Package.resolved` (the job runs
-  `xcodebuild -resolvePackageDependencies` anyway), and whether `swift package dump-package` reads every Flutter plugin
-  package and checkout on the macOS runner (PLT-15c reads both on the first run).
-- (round-3 review SE-117) The exact path string Flutter 3.50.4 writes for `FlutterGeneratedPluginSwiftPackage` in
-  `project.pbxproj` (PLT-14e reads it from the template app before writing the check).
+- Host (`ubuntu-latest`) availability of zxing-cpp, SoLoud and `flutter_image_compress` under `flutter test` (each
+  item's spike, §2).
+- Monotonic uptime across backgrounding for `AppLockGate` on both platforms (PLT-52b).
+- `audio_session` 0.2.4 exposing a becoming-noisy stream on both platforms (PLT-31b).
+- Fully-qualified class names of flutter_foreground_task 11.0.3's `RebootReceiver` and `RestartReceiver` for
+  `android.remove` (VR item that adds the FGS).
+- `com.android.vending.BILLING` added by the Billing Library; Apple guideline number for Restore; store text length
+  limits (PLT-13/16).
+- Whether the Play Billing Library pulls any `com.google.android.gms` or `com.google.android.datatransport` artifact
+  transitively (PLT-13b; fallback in §3.3).
+- What a release build of pdf-tools retains of `package:http` (the one-time `--analyze-size` check in PDF-E0, §3.3).
 - Lucide licence file contents and the SVG→PNG icon pipeline tool (PLT-12, PLT-14).
 - `receive_sharing_intent` iOS share-extension setup effort (after the Apple account) and whether it forwards
   `application(_:open:)` for "Open in" (PLT-50).
 - `home_widget` interactive callbacks on iOS 17 AppIntents (PLT-43); two-engine SQLite writes (PLT-44 spike).
 - `pdf` 3.14.0 and `flutter_zxing` 4.2.0 resolving together with `image` 4.14.0 and `camera` 0.12.2 in the kit lock
   (PLT-27 for zxing; PLT-49 for `pdf`).
-- Camera captures carry no GPS EXIF on both reference phones (PLT-22).
+- Camera captures carry no GPS EXIF (PLT-22b on the emulator; real phones in the maintainer protocol).
+- Google Play's closed-testing rule for personal developer accounts (12 testers, 14 days) and the organisation
+  exemption, in the current Play Console help (Q18, before buying the account).
+- "Pomodoro Technique" trademark status and whether the stores act on it in titles (focus-timer CR-17; titles already
+  avoid it).
 
 ---
 
-## Change log, round 2 (2026-12-25)
+## Change log, critic round (2026-12-25)
 
-Reconciles the change requests in the 20 app specs (§8–§9 of each). Decision: **Accepted**, **Adjusted** (accepted
-with a different home or shape) or **Rejected**, each with a one-line reason. *Superseded in round 3:* #21 (bar holds
-2–4 content destinations), #24/#25 (`WaveformView`/`RecordButton` move to voice-recorder; handles stay), #64
-(`Storage.freeBytes` → `FreeSpace`), #71–#75 (PDFium engine moves to pdf-tools), #76/#91 (`pdf` is now in
-`serenity_pdf`), #101 (`AppLockGate` moves to core).
+Applies `reviews/critic/critic.md` (CR-01…CR-19) as decided in `reviews/critic/DECISIONS-critic.md`; per finding in
+`reviews/critic/resolution.md`. Rounds 2–4 change logs moved verbatim to `specs/PLATFORM-history.md`. PLT ids are
+unchanged: removed items read "retired (critic)", postponed ones "deferred until 3+ apps in a store".
 
-### Packages added or reshaped
-- **New `serenity_time`** (foundation, pure Dart): `Clock`, `SegmentClock`, `DayKey`/`DailySeries`/`SeriesStats`/
-  `PeriodWindow`, `Recurrence`. 7 apps. Keeps time logic out of core and notify.
-- **New `serenity_text`** (foundation, pure Dart): `LocaleNumberParser`, `SignificantFormatter`, `foldForSearch`,
-  `CsvWriter`, `UrlInspector`, `Punycode`. 12 apps + core.
-- **New `serenity_barcode`** (capability): zxing-cpp via `flutter_zxing`, moved from qr-only. qr + bill-split.
-- **`serenity_sensors` is native on both platforms**; `sensors_plus` dropped.
-- **`serenity_core`** gains only plumbing: `ClipboardService`, `ShareService`, `DocumentPicker`, `LiveSourceLifecycle`,
-  `JobRunner`, `UndoableList`, `KeyValueStore.deviceLocal`, shared types `PickedFile` and `LumaFrame`. Loses
-  `Countdown` and `Clock` (now `serenity_time`).
-- Layer rule (§1): foundation → ui → core → capability → app; shared cross-capability types live in core.
-
-### Decisions on every request
-
-| # | Request (from) | Decision | Reason |
-| --- | --- | --- | --- |
-| 1 | Native heading mandatory: Android rotation vector + accuracy, iOS Core Motion (compass) | Accepted | sensors_plus iOS gives the raw uncalibrated magnetometer; heading can be tens of degrees off |
-| 2 | — (architect) drop `sensors_plus` | Accepted | with native fusion on both platforms the plugin supplies nothing we use |
-| 3 | `Heading.fieldMicroTesla`, `axis`, typed `SensorUnavailable` (compass) | Accepted | needed for interference warning, edge/flat switching and honest unsupported state |
-| 4 | Display-rotation correction inside the package (compass) | Accepted | every consumer would otherwise get landscape wrong |
-| 5 | `CircularSmoother`/`Hysteresis` (compass, level) | Accepted in `serenity_sensors` | both sensor apps use them; tuner keeps its own needle smoothing instead of a sensors dependency |
-| 6 | Unsmoothed gravity stream + `TYPE_GRAVITY`/`CMDeviceMotion.gravity` (level) | Accepted | Hold must average raw data once; fused gravity is steadier |
-| 7 | `ClipboardService` in core (units) | Accepted | 5 apps copy; tests need a seam; write-only |
-| 8 | `LocaleNumberParser` in core (units) | Adjusted → `serenity_text` | pure text logic, not shell plumbing |
-| 9 | `SignificantFormatter` in core (units) | Adjusted → `serenity_text` | same |
-| 10 | `foldForSearch` in core (units) | Adjusted → `serenity_text` | same |
-| 11 | `LiveSourceLifecycle` in core (compass, level, magnifier, sound-meter) | Accepted | identical lifecycle need across camera/mic/sensor apps; it is app plumbing |
-| 12 | `ShareService` shareText/shareFile/shareFiles (magnifier, qr) | Accepted in core | already owns share_plus; `ExportService` now sits on it |
-| 13 | `CsvWriter` with formula-injection escaping in core (sound-meter, habits) | Adjusted → `serenity_text` (§7.8) | pure text; one escaping rule for every CSV |
-| 14 | `JobRunner` in core (image-resizer) | Accepted | pdf-tools, doc-scanner, image-resizer batch work; uses `ScreenAwake` |
-| 15 | `UndoableList` in core (pdf-tools) | Accepted | pdf-tools and doc-scanner page editing |
-| 16 | `UrlInspector` with own punycode decoder (qr) | Adjusted → `serenity_text` | core's `SafeLauncher` also needs it; `punycode` on pub.dev fails §13.1 |
-| 17 | `SafeLauncher` per-call `allowedSchemes` (qr) | Accepted with a cap (§7.7) | callers may add only http/tel/sms/geo; dangerous schemes refused whatever is passed |
-| 18 | `DayKey`/`DailySeries`/`SeriesStats`/`PeriodWindow` in core (habits) | Adjusted → `serenity_time` | 5 apps; date logic, not shell |
-| 19 | `SegmentClock` covering `Countdown` in core (interval-timer) | Adjusted → `serenity_time`, pure Dart (streams, not `ChangeNotifier`) | one timer engine; foundation packages import no Flutter |
-| 20 | `SerenityChip` and `BigReadout` in W1 (units) | Accepted | units is the first user of both |
-| 21 | `SerenityNavigationBar` (level) | Accepted, W2 / PLT-19 | 6 apps; built once in kit (LVL-3 becomes adoption only) |
-| 22 | `OutputPanel` (image-resizer) | Accepted, PLT-41 | image-resizer, pdf-tools, doc-scanner |
-| 23 | `WarningLine`, `CodePreview` (qr) | Accepted, PLT-27 | `CodePreview` takes a module grid so ui never imports barcode |
-| 24 | `DraggableHandle`/`NudgePad` (pdf-tools) | Accepted, moved to W7 / PLT-39 | voice-recorder's trim handles use them first |
-| 25 | `WaveformView`/`RecordButton` APIs (voice-recorder) | Accepted as specified | fixes the round-1 placeholders |
-| 26 | `HistoryView` composite (habits) | Accepted, PLT-46 | habits, steps, water, meds; text-table alternative included |
-| 27 | `ScheduleEditor` window mode + per-time quantities (water, meds) | Accepted, PLT-43 | edits a `serenity_time` `Recurrence` |
-| 28 | `ReorderList`, `SwatchPicker`, `TimerReadout` (interval-timer) | Accepted, W5 / PLT-32 | 3–4 apps each |
-| 29 | `ReminderStatusCard` (habits) | Accepted in `serenity_notify` | reads notification state, so it can't live in ui |
-| 30 | — (architect) `VolumeSlider`, `ProgressPanel` used before their wave | Moved to W5 / W7 | interval-timer and voice-recorder use them first |
-| 31 | Camera exposure range/offset (magnifier) | Accepted, PLT-22 | magnifier, qr, doc-scanner |
-| 32 | Camera torch stream (magnifier) | Accepted | the system can switch the torch off; UI must not lie |
-| 33 | No-location EXIF captures (magnifier) | Accepted via the permission model | camera apps hold no location permission; checked on device in PLT-22 |
-| 34 | `FakeCameraSession` (magnifier) | Accepted | goldens and integration tests for 4 apps |
-| 35 | `FrameGeometry`, orientation on capture (doc-scanner) | Accepted, moved to PLT-24 (before qr) | qr maps code corners first |
-| 36 | Configurable analysis size (qr, doc-scanner) | Accepted (`FrameOptions`) | 640×480 for edges, larger for dense codes |
-| 37 | Android unprocessed-if-supported else voice recognition; report source and rate (sound-meter, tuner) | Accepted (`MicSession`) | default offset depends on source; pitch math needs the real rate; tuner's "fall back to MIC" text aligned |
-| 38 | iOS measurement-mode Swift code (sound-meter) | Accepted as the plan | AGC would flatten loud readings; small native code |
-| 39 | Float samples, mean-square energy, clipping ratio (sound-meter) | Accepted | Leq needs energy; over-range and clip warnings |
-| 40 | `PcmWindow` (tuner, PLT-A5) | Accepted, PLT-28 | tuner and sound-meter windowing |
-| 41 | Crash-safe ADTS `Recorder`, `recover()`, native remux/trim (voice-recorder) | Accepted in `serenity_mic`, gated by VR-0 | same plugin and native audio code; package has 3 users |
-| 42 | `CueScheduler` (pending cap), `keepAlive`, `duckOthersDuring`, `outputLatency`, `SerenitySounds` (interval-timer, metronome) | Accepted, PLT-31 (engine parts PLT-30) | sample-accurate cues for 2 apps; iOS ducking may no-op per INT-0 |
-| 43 | `loadBytes`, loop frames, `protect`, `shouldResume` (white-noise) | Accepted, PLT-30 | generated noise and gapless loops |
-| 44 | Voice limit 64 (metronome) | Accepted | pending scheduled voices count against SoLoud's default 16 |
-| 45 | `FilePlayer` interface, SoLoud vs just_audio by VR-0 (voice-recorder) | Adjusted | kit ships the interface + SoLoud impl; a just_audio impl, if chosen, lives in voice-recorder (one user) |
-| 46 | `tone()` waveform parameter (tuner) | Accepted | triangle makes low notes audible on phone speakers |
-| 47 | `SpeechRenderer` native TTS to files (interval-timer, metronome) | Accepted, PLT-34 | 2 apps; `flutter_tts` rejected (one call, staleness) |
-| 48 | `registerBackgroundHandler` (habits, water, meds) | Accepted, PLT-44 | actions with the app closed |
-| 49 | `Recurrence` in `serenity_notify` (habits) | Adjusted → `serenity_time` | pure date math; notify only takes occurrences |
-| 50 | `registerSystemChangeHandler`: boot, update, tz/time, exact-alarm change (meds) | Accepted, PLT-45; replaces `android.boot` with `notify.system_changes` | local-time reminders move with the clock; plugin boot receiver kept as native safety net |
-| 51 | `NotifyContent` actions/public version/group/category/interruption level/chronometer (meds, focus-timer) | Accepted, PLT-35 | content fields belong in the package |
-| 52 | `channelState`, battery-optimisation state (meds, habits) | Accepted read-only, PLT-45 | status card shows why reminders fail; no exemption request (§7.2) |
-| 53 | `RollingScheduler` priorities (meds) | Accepted, PLT-35 | iOS budget drops follow-ups/refills before doses |
-| 54 | focus-timer `USE_EXACT_ALARM` + `SCHEDULE_EXACT_ALARM` maxSdk 32 (focus-timer) | Accepted (`exact_alarm: use`) | `USE_EXACT_ALARM` exists from API 33; 31–32 need the other one |
-| 55 | Media-session apps need no notification permission (interval-timer) | Accepted | Android 13+ exempts media-session notifications; fewer prompts |
-| 56 | `open(background: true)`, WAL, busy_timeout, change counter (habits) | Accepted; WAL + busy_timeout always on (PLT-33), background open + counter in PLT-44 | two engines, one file |
-| 57 | Background write path spike (habits HAB-0 / PLT-34) | Accepted as PLT-44 | proves it before 3 apps depend on it |
-| 58 | `FileSaver.saveAs` SAF / UIDocumentPicker (qr) | Accepted, PLT-26 | file_selector_android has no save dialog; 4 apps |
-| 59 | `GallerySaver` on gal (qr) | Accepted, PLT-26 | gal 3.0.2 verified (midoridesign.studio, BSD-3, 2026-12-15); add-only access requested by gal itself |
-| 60 | `photoLibraryAdd` permission (image-resizer, doc-scanner) | Adjusted → inside `GallerySaver` | gal asks add-only access on the save tap; saves image-resizer a permissions package |
-| 61 | `IncomingShare` files + text (qr) | Accepted; `IncomingFiles` renamed | receive_sharing_intent supports text |
-| 62 | `DocumentPicker` in `serenity_files` (pdf-tools) | Adjusted → `serenity_core` | core already owns file_selector for import; one picker |
-| 63 | `WorkDir` (image-resizer) | Accepted, PLT-23 | per-session temp dirs for 4 apps |
-| 64 | `Storage.freeBytes` (voice-recorder) | Accepted, PLT-38 | voice-recorder first; image-resizer, doc-scanner too |
-| 65 | iOS Open-in document types without App Group (pdf-tools) | Accepted, PLT-50 + `files.open_with` | iOS intake before the Apple-account share extension |
-| 66 | Keep `WRITE_EXTERNAL_STORAGE` maxSdk 28 for gallery savers (qr) | Accepted (`permissions.android` with `max_sdk`, PLT-20) | Android ≤9 needs it to write to the gallery |
-| 67 | `MetadataReport` (image-resizer) | Accepted, PLT-40 | honest report of what's removed |
-| 68 | `stripMetadata(StripPolicy)` (image-resizer) | Accepted, PLT-40 | lossless removal with user-chosen keeps |
-| 69 | `TargetSizeSearch` (image-resizer, doc-scanner) | Accepted, PLT-41 | 2 apps |
-| 70 | `ImagePrimitives` (doc-scanner) | Accepted, PLT-53 | `filter` needs them; app detector reuses them |
-| 71 | `composeToFile` (pdf-tools) | Accepted; bytes `compose` dropped | 150 MB files won't fit in memory |
-| 72 | `stampStrokes` (pdf-tools) | Accepted, PLT-51 behind the PLT-49 spike | vector signatures; raster fallback per page |
-| 73 | `ImagesToPdf`/`PageLayout`/`PageSizeDefaults` (pdf-tools, doc-scanner) | Accepted, PLT-49 | identical code in 2 apps |
-| 74 | Encryption/signature flags (pdf-tools) | Accepted | warnings before edits drop signatures |
-| 75 | `rasterCompress` to file + estimate (pdf-tools) | Accepted, PLT-51 | memory; doc-scanner target size |
-| 76 | meds needs `pdf` (nfet.net) + Noto Sans (meds) | Accepted app-direct | one user; verified 3.14.0, Apache-2.0, pure Dart; font OFL |
-| 77 | New `serenity_barcode` (bill-split) | Accepted, PLT-27 before qr | 2 apps need flutter_zxing |
-| 78 | `QrView` widget in `serenity_barcode` (bill-split) | **Rejected** | `serenity_ui` `CodePreview` already renders codes; one widget |
-| 79 | Own `GrayFrame` type in `serenity_barcode` (bill-split) | **Rejected** → core `LumaFrame` | one frame type shared by camera and barcode, no adapters |
-| 80 | — (architect) barcode content parsers | Added: `BarcodeContent` sealed types | qr keeps flutter_zxing's parsers without importing the plugin |
-| 81 | Steps `health` FGS + own boot receiver (steps) | Accepted as an exception, conditional on steps Q1 | Android 9+ gives no step events to background apps |
-| 82 | Sync generates manifest for app-owned services/receivers (steps) | Accepted (`android.components`, PLT-47) | managed manifest stays the one source |
-| 83 | Native estimate ~300 Kotlin + 120 Swift (steps) | Accepted | noted in §2.1 |
-| 84 | `serenity.yaml` `android.tiles` (magnifier) | Accepted, PLT-20 | managed manifest; reusable for any tile |
-| 85 | Backup exclusions (level, sound-meter, voice-recorder, doc-scanner) | Accepted: `backup.exclude` + `KeyValueStore.deviceLocal` | backup rules are per file, so per-key exclusion is replaced by a separate store |
-| 86 | `files.open_with` (pdf-tools) | Accepted | Android VIEW + iOS document types |
-| 87 | `ios.time_sensitive` (focus-timer, meds) | Accepted | entitlement waits for the Apple account (Q4) |
-| 88 | `audio.speech` (interval-timer, metronome) | Accepted | TTS `<queries>` intent on Android 11+ |
-| 89 | Keep-permission-with-maxSdk (qr, image-resizer, doc-scanner) | Accepted | see 66 |
-| 90 | `app_direct_dependencies`: `local_auth` (meds) | Accepted | one user; verified flutter.dev 3.0.4 |
-| 91 | `app_direct_dependencies`: `pdf` (meds) | Accepted | see 76 |
-| 92 | `app_direct_dependencies`: possibly `just_audio` (voice-recorder) | Accepted conditionally | added only by the VR-0 ADR PR |
-| 93 | §7.2 rewording on background audio keep-alive (interval-timer) | Accepted | renders only while a session with audible output runs |
-| 94 | D24 exception: large media out of Android Auto Backup (voice-recorder, doc-scanner) | Accepted (§7.4) | 25 MB quota: going over means no cloud backup at all |
-| 95 | Matrix: magnifier uses `serenity_files` | Accepted | photo magnifying |
-| 96 | Matrix: voice-recorder uses `serenity_files` | Accepted | save as file, free space |
-| 97 | Matrix: pdf-tools uses `serenity_image` | Accepted | images → PDF strips EXIF |
-| 98 | Matrix: bill-split uses camera/files/permissions/barcode | Accepted | QR import of group codes |
-| 99 | Matrix: metronome and interval-timer use `serenity_db` | Accepted; `serenity_db` moved before interval-timer (PLT-33) | saved workouts and setlists |
-| 100 | Matrix: remove `serenity_permissions` for interval-timer | Accepted | see 55 |
-| 101 | `AppLock` in core later (meds) | Accepted as stated: stays in meds | one user |
-| 102 | Timeline alert planner (focus-timer) | Accepted as stated: stays in focus-timer | one user |
-| 103 | `SerenityPermission.locationApproximate` (compass, if Q1) | Accepted conditionally | one enum value, compiled in only for compass |
-
-### Id mapping for spec authors (old → new)
-Round-1 PLATFORM: 1–9 unchanged; 10→11, 11→12, 12→13, 13→14, 14→15, 15→16, 16→17/18 (sensors) and 19 (W2),
-17→21, 18→22, 19→23, 20→28, 21→30, 22→31 (BackgroundPlayback) and 32 (W5), 23→33, 24→35, 25→36, 26→39, 27→43,
-28→40, 29→49, 30→53, 31→52, 32→48, 33→54.
-Proposed: A1→32, A2→31 (engine additions →30), A3→34, A4→32, A5→28; habits' 34→44, 35→42 (time series) and 29
-(CsvWriter), 36→46, 37→42 (Recurrence) and 45 (status card, system changes); bill-split's 38→27; steps' 39→47.
-Kit sub-items: QR-K1→25, QR-K2→26 (+ `ShareService` in 9), QR-K3→27, VR-K1→37, VR-K2→38, IR-K1→40, IR-K2→41,
-PDF-K1→49, PDF-K2→50, PDF-K3→51, DS-K1→53, DS-K2→24, HAB-0→44, UNT-4/8 kit parts→10, SND-8 kit part→29,
-LVL-3 component→19, MAG-9 sync part→20.
-
-### Contradictions left open
-- `serenity_sensors` iOS native and Android native are each ~1 night; compass CMP-2 waits on both (PLT-17/18).
-- Whether `SoloudFilePlayer` is good enough is unknown until VR-0; the interface is fixed either way.
-- `pdf` + `image` and `flutter_zxing` + `camera` co-resolution is unverified (listed above); if either fails, the
-  fallback is an `override_exceptions` entry with an expiry while the upstream constraint is fixed.
-
----
-
-## Change log, round 3 (review fixes, 2026-12-25)
-
-Resolves every PLATFORM and cross-app finding of the four round-1 reviews (`reviews/round1/ux-expert.md`,
-`software-engineer.md`, `security-expert.md`, `software-architect.md`) and applies `DECISIONS-round1.md` #1–#15.
-Per-finding decisions: `reviews/round1/resolution-PLATFORM.md`. No PLT id was renumbered.
-
-### Shared code
-- **Testability (#7):** no static factories on interfaces (`CameraService`, `AudioEngineFactory`, `DatabaseOpener`);
-  adapter + `lib/src/native/` port rule with the coverage exclusion tied to the kit integration job (Q12); host-run
-  verification before a done-when relies on a native engine. `Clock` gains `timer`/`periodic`; `FakeClock.elapse`;
-  no direct `Timer`/`DateTime.now()` outside `SystemClock`. `serenity_test` `relaunch()`; `serenity_notify`
-  `BackgroundHarness`; `FakeAudioEngine` time from `FakeClock`. (SE-01/03/05/06/08/09/54/112, X3/X4)
-- **New core plumbing (#12, #15):** `PrefKey<T>` (`<app>.v<N>.<name>`), `KeyValueStore.session()`, `StreamWorker`,
-  `BackgroundTask.run`, `AppLockGate` + `DeviceAuthenticator` (reverses round 2 #101), `AudioSessionPolicy`,
-  `SupportPromptSlot`; `ClipboardService.copy(sensitive:)`; Settings shell = 4 core rows + ≤8 app rows (#1).
-  (ARC-06/07/09/18, SEC-11/12/18/19, SE-10, UX-01)
-- **`serenity_audio`:** `AudibleSession` is the only caller of `keepAlive`/`BackgroundPlayback` (#12, ARC-08).
-- **`serenity_time`/`serenity_text`:** v-tagged formats with frozen fixtures (#13, ARC-05); `Recurrence.fromJson`
-  validates and returns `Result`, `isDue`, occurrence cap (SEC-07, ARC-58); `stableHash` (SE-12, X8);
-  `ignoredSuffix` (SE-13); `RegionDefaults` (X9); renames `TiltReading`, `DigitPrecision`, `DeliveryTiming` plus a
-  name-clash policy and compile test (SE-02, ARC-17).
-- **`serenity_files`:** intake hardening (SEC-05); `WorkDir`/`WorkSession` with manifest, restore and 24 h cleanup in
-  backup-excluded `work/` (UX-09); `FileSaver.saveAllTo` (UX-43); `FreeSpace` (SE-15).
-- **`serenity_pdf` reshaped (#8, ARC-10):** writer on pure-Dart `pdf` (images → PDF, `PdfReportBuilder` with a text
-  oracle) for pdf-tools, meds and doc-scanner; PDFium (`pdfrx_engine` + `pdfium_flutter`) is app-direct in pdf-tools;
-  PLT-51 retired; `pdf` leaves meds' allowlist. (SE-11, SEC-10)
-- **Other API changes:** `PreviewQuality` (SE-16); barcode/image 100 MP caps and native downsampled decode (SEC-14,
-  SE-78); `SafeLauncher` refuses phone service codes (#14, SEC-15); Android 12+ `authenticationRequired` (SEC-20);
-  `serenity_db` `SoftDelete` (#4); layer 3.5 for `serenity_permissions` (ARC-20).
-- **Design system:** 2+ named users rule, eight single-app composites moved to their apps (ARC-19); Settings gear in
-  the app bar and 2–4 content destinations (UX-03); `SegmentedControl` 2–3 options with radio fallback, wrapping chips
-  (UX-05); accessible undo toast (UX-06, #4); one spoken-value rule (UX-07); `FreezeToggle` (UX-11); `SupportCard`
-  owned by ui (ARC-18).
-
-### Versions, CI and supply chain
-- Dev tooling in the version set (`app_direct_dev_dependencies`, `integration_test` via `serenity_test`); Patrol not
-  adopted (kit ADR 0007) but a `runner` input exists (ARC-04, SE-105).
-- `serenity_tool check`: transitive forbidden/licence scan, network-API and banned-entry-point scan, derived
-  permissions, assets manifest, privacy manifest, dual-SHA mode (SEC-01/04/06/09, ARC-12/14).
-- Rollout: required `downstream` job (#10, ARC-01); batched releases, in-progress app on kit `main`, `platform-noop`
-  (#10, ARC-02, Q15); tokenless `fan-out-sync` + per-repo-token `fan-out-push` (SEC-03); 7-day minimum age for
-  upstream versions, `lockdiff` required check, Dependabot for actions only (SEC-04, ARC-24); `deps-health` and a
-  plugin risk register (ARC-11).
-- Gates (#11): maintainer code owner for gate paths, rulesets with no bypass, nightly never merges gate-path PRs,
-  publish secrets only in per-app `release` environments with required review, bot key only in `platform-bot`
-  environments, bot installed on selected repos, Play account limited to testing tracks (SEC-01/02/03, Q13/Q14).
-- Workflows: `apt-packages`, coverage scope (SE-17, SE-68/79); `pseudo-locales`, `system-events`, `app-path`,
-  `ios-simulator` inputs (ARC-22, SE-09); provenance attestation (SEC-13); publish `needs` (ARC-21); exported
-  components and privacy symbol checks (SEC-08/06); iOS compile switches (ARC-13); kit integration job PLT-55
-  (SE-04, ARC-15).
-
-### Template and policies
-- `serenity.yaml`: `haptics`, `supporter.card`, `tests`, size caps on `files.incoming`; derived-permission table;
-  exported-component rule; generated privacy manifest; `ASSETS.yaml`; `domain/use_cases/*_session.dart` and
-  `lib/background_entrypoints.dart` in the layout (UX-10, UX-02, SEC-05/06/08, ARC-12/14, SE X5, SE-111).
-- §7.3 no permission dialog before a start tap, first launch included (#2); §7.4 "Not on this phone" (#5) and session
-  state off backups (SEC-12); §7.5 supporter rules a–e (#3); §7.7 value ranges, service codes, intake, network scan;
-  new §7.9 undo and "Recently deleted" (#4), §7.10 translations and locales (#6, X1/X2), §7.11 repository gates (#11).
-
-### Plan
-- New: PLT-1b/1c (maintainer), PLT-3a (test APK from today's repos, #9, ARC-03), PLT-15b/15c, PLT-28b, PLT-52b,
-  PLT-55. Split (SE-07): PLT-4a–c, 9a–d, 12a–h, 13a–b, 14a–c, 16a–f, 17a–b, 22a–b, 31a–b, 32a–e, 35a–d, 42a–b (42a
-  moved before focus-timer, ARC-16), 43a–c. PLT-20 now lands before LVL-2 and SND-4 (ARC-34/41). PLT-51 retired.
-
-### Questions added
-Q9 supporter defaults, Q10 no card in meds, Q11 pt-BR / es-419, Q12 native-adapter coverage exclusion, Q13 gate
-paths, Q14 release environments and Play account scope, Q15 release batching, Q16 Play Billing data disclosure,
-Q17 federated-plugin 12-month rule (`file_selector`). Q3 and Q8 reworded to match the gates.
-
-### Disputed
-- ARC-26 (minor, merge `serenity_time` + `serenity_text`, move `UndoableList` out of core): kept as is. The two
-  packages have different users (7 vs 12) and dependencies (`timezone` vs `intl`), the cost of a second lockstep
-  pubspec is one file, and `UndoableList` is view-model plumbing used next to `Command`/`ViewModelHost` by two apps.
-
-## Change log, round 3b (app requests, 2026-12-25)
-
-Answers the "Requests for PLATFORM" logged by the four app groups while they resolved round 1 in parallel with
-round 3 (`reviews/round1/resolution-sensors.md` R1–R11, `resolution-camera.md` 1–16, `resolution-audio.md` 1–9,
-`resolution-data.md` 1–14). One line per request; the table with source and change is
-`reviews/round1/resolution-PLATFORM-3b.md`. No PLT id was renumbered; new items take a letter suffix of the item
-they came from (PLT-14d, 22c, 39b, 40a/b, 49a/b/c).
-
-### Conflicts settled
-- **Background entrypoints path (SE-111 vs ARC-09; data 3):** `lib/background_entrypoints.dart` beside `main.dart`,
-  generated, policy-classified like `main.dart`. habits, water and meds now name that path.
-- **meds' PDF text check without PDFium in kit (DECISIONS #8 vs SE-11; data 4, camera 1):** `PdfTextOracle` in
-  `serenity_pdf/testing.dart` reads our own writer's output; kit CI cross-checks it against `pdftotext` (PLT-49b).
-- **`WorkDir` in core vs files (data 12, camera 3):** core. One API (`start(kind)`, `pendingSessions`,
-  `WorkSession.discard`, `cleanOnLaunch`, 24 h after last change); meds drops `files`; FileTimestamp reason moves to
-  core's privacy-manifest row.
-- **Recently deleted (camera 11, data 13):** one shared set: ds `RecentlyDeletedList` + `MissingMediaGroup`,
-  `TrashRetention` (PLT-39b; in `serenity_time` since round-2 review ARC-73, labels from core), `serenity_db` `SoftDelete` unchanged.
-- **UUIDs (audio 3):** core `IdGenerator` (PLT-8), also used for intake file names and session ids.
-- **Wave moves (sensors R3, camera 9):** `NudgePad` W7 → W3 (PLT-22c, before MAG-2); `ThumbnailGrid` PLT-49 → PLT-40b
-  (before IR-4).
-- **PLT-16c before UNT-3 (sensors R7):** done; per-item AC tests start at UNT-3.
-- **`network_exceptions` vs `network_dependency_exceptions` (camera 2):** PLATFORM's name kept, pdf-tools' schema
-  adopted (plus `importers`, `adr`); banned names stay in the global `banned_entry_points`.
-- **`measureAndPlay` (audio 6) vs a voice-recording session (camera 14):** `AudioSessionPolicy` = `playback`,
-  `mixWithOthers`, `measure`, `record`.
-
-### Per request
-- sensors R1 `rawGravity` → `Stream<GravitySample>`: accepted.
-- sensors R2 `Heading` with both axes, pitch, roll, timestamp + `PointingAxisSelector` (65°/55°): accepted (PLT-17a/b, PLT-18).
-- sensors R3 `NudgePad` to W3: accepted (PLT-22c).
-- sensors R4 `CsvWriter` escapes String cells only, `num` never prefixed: accepted (§2.3, §7.8, PLT-29).
-- sensors R5 CSV alone for an app with no import: accepted; metadata then goes in per-row columns (§7.4, §7.8).
-- sensors R6 trailing throttle + `announceChanges: always`: accepted (§5 spoken values).
-- sensors R7 PLT-16 split, 16c before UNT-3: split already done in round 3; 16c now lands before UNT-3.
-- sensors R8 lands-before ids: accepted (PLT-17a, 18, 19, 20; MAG-9 kept on PLT-20 for tiles).
-- sensors R9 `StreamWorker` in PLT-28: already PLT-28b; now with `StreamWorkerFactory`.
-- sensors R10 `RegionDefaults` in PLT-10: already there; UNT-13 added to lands-before.
-- sensors R11 `CaptureQuality.max`: accepted (§2.3 camera, PLT-22a).
-- camera 1 `serenity_pdf` reshape: accepted with adjustments (`PageSizeDefaults.forLocale` kept; whole-document memory
-  note and page caps; PLT-49 split 49a/49b; `pdfium_dart` app-direct).
-- camera 2 network-exception schema and checks: accepted, renamed to `network_dependency_exceptions` (§3.1–3.2, PLT-49c, PLT-54).
-- camera 3 `WorkDir` sessions: accepted with one API, in core (see conflicts).
-- camera 4 `FileSaver.saveAllTo`: already in; clash names " (2)" added; PLT-26 lands before IR-6 through QR-7.
-- camera 5 `FreeSpace`: already done (round 3).
-- camera 6 `ClipboardService.copy(sensitive:)`: already done (PLT-9c, before UNT-3, so before QR-5).
-- camera 7 100 MP guards: already done (round 3).
-- camera 8 intake rules: already done (round 3); names now from `IdGenerator`.
-- camera 9 `ThumbnailGrid` to PLT-40: accepted (PLT-40b).
-- camera 10 ARC-19 moves: already done; `BeforeAfterCompare` and `MetadataList` (one user) moved to image-resizer.
-- camera 11 shared Recently deleted / Not on this phone: accepted (PLT-39b).
-- camera 12 risk-register rows: accepted (pdfium trio, flutter_foreground_task 2027-09-07, local_auth, just_audio).
-- camera 13 `foreground_services: [microphone]` + `android.remove`: accepted (§6, PLT-14d).
-- camera 14 voice-recording audio session: accepted as `AudioSessionPolicy.record`; `Recorder` leaves the session alone.
-- camera 15 privacy-manifest table: accepted, adjusted (FileTimestamp on core with `WorkDir`; DiskSpace on files).
-- camera 16 no `gal` without the Photos-add key: already in (§6 iOS compile switches).
-- audio 1 `SessionEvent.becomingNoisy`: accepted (PLT-31b).
-- audio 2 `NotifyContent.timeoutAfter`: accepted (PLT-35a).
-- audio 3 UUID generator: accepted (core `IdGenerator`, PLT-8).
-- audio 4 app entry in Help and about: licences page lists generated `third_party_assets.json` (accepted); app extras row rejected (keeps 4 core rows simple).
-- audio 5 `ASSETS.yaml` example: accepted (runtime data stays in app JSON); optional loop-frame check rejected (app schema in the kit tool).
-- audio 6 `measureAndPlay` without a user: accepted, dropped.
-- audio 7 plan rows for `AudibleSession` / PLT-42a: already in the table (round 3).
-- audio 8 `PrefStore` names: confirmed (`backedUp`, `deviceLocal`, `session`); key-name rule added.
-- audio 9 static `StreamWorker.spawn`: accepted, `StreamWorkerFactory` (DECISIONS #7).
-- data 1 `Recurrence` `isDue`, `Result`, `"v"`, cap: already done (round 3).
-- data 2 `ReconcileResult` + `lastKeptNote` + "Scheduled until": accepted (PLT-35b, PLT-45).
-- data 3 background path, harness, `system-events`, checklist rows: path settled; checklist rows added (§6, PLT-45).
-- data 4 `PdfTextOracle`: accepted (PLT-49b).
-- data 5 `AppLockGate`, `AuthOutcome`, `app_lock: true`: accepted; `app_lock` now derives `USE_BIOMETRIC`, `NSFaceIDUsageDescription`, `FlutterFragmentActivity`.
-- data 6 Android `authenticationRequired`: already done (round 3).
-- data 7 `RegionDefaults` with distance and volume: accepted (PLT-10).
-- data 8 Gradle JVM tests for app Kotlin: accepted (`tests.android_unit`, `build-android` input, PLT-14d).
-- data 9 base45 v40-L test: already done (PLT-27).
-- data 10 drop `MoneyField`/`PersonChip`, keep `QuickAddChips`: already done (round 3).
-- data 11 `exported: false` per component, derived boot permission: accepted (only `false` is valid); derivation already in.
-- data 12 `WorkDir` in core: accepted.
-- data 13 shared Recently deleted: accepted (PLT-39b).
-- data 14 `ScheduleEditor` kind selector as chips: accepted (§5 W9, PLT-43c).
-
-### Consistency sweep (app specs edited)
-PrefKey names made lowerCamelCase const names (interval-timer `cueSettings`, `lastForms`, `lastWorkoutId`,
-`runSnapshot`; metronome `activeSetlist`; tuner `customTunings`); derived permissions removed from `permissions`
-lists (focus-timer, habits, water, meds); meds' capabilities drop `files`; pdf-tools uses
-`network_dependency_exceptions` and lists `pdfium_dart`; sound-meter and tuner use `StreamWorkerFactory`; core
-`WorkDir` named in qr, voice-recorder, image-resizer, pdf-tools, doc-scanner, meds; image-resizer builds
-`BeforeAfterCompare`/`MetadataList` app-locally; white-noise's sound credits live on the core licences page; habits,
-water and meds name `lib/background_entrypoints.dart`; steps and water cite PLT-10 / PLT-14d; plan prerequisites cite
-PLT-22c and PLT-39b where used.
-
-## Change log, round-2 review fixes (2026-12-25)
-
-Fixes for the round-2 majors; full table in `reviews/round2/resolution.md`.
-- **SEC-29:** release-build network tree-shaking step in `build-android.yml` for apps with a
-  `network_dependency_exceptions` entry; upstream surface check widened to `dart:io` network classes (§3.1, §3.2,
-  §4, PLT-49c). pdf-tools §8.7 and Q5 now claim only what CI proves.
-- **SEC-30:** native supply chain: `sync` manages the app Gradle `dependencies {}` block and Runner package
-  references (PLT-14e); `forbidden_native_groups` checked in `build-android`/`build-ios` (PLT-16a/b) and kit
-  `native-deps`; `lockdiff` flags added native artifacts (PLT-15c); app Gradle/Xcode project files are gate paths
-  until PLT-14e (§3.1–3.3, §4, §6, §7.11).
-- **SE-113:** PLT-55 proves itself with an existing kit channel; the `bmgr` test stays in PLT-20, which needs PLT-55.
-- **SE-114:** `system-events` uses a non-Play image with `adb root` and real triggers; PLT-45 proves each event
-  reaches the receiver on the runner image (§4).
-- **SE-115:** PLT-11 lands before UNT-3 (units UNT-3/UNT-11 need it).
-- **ARC-72:** `apps.yaml` = `{repo, state}`; the pubspec `ref` is the only kit-SHA record; `sync` refuses
-  downgrades; fan-out skips `ahead` repos (§1 step 6, §3.3 rules 1/1a, PLT-6, PLT-14c, PLT-15a/b).
-- **ARC-73:** `TrashRetention` moved to `serenity_time`; `RecentlyDeletedList`/`MissingMediaGroup` take labels as
-  parameters; core supplies the labels and `RecentlyDeletedSection` (§2, §2.3, §5 W7, §7.9, PLT-39b).
-
-## Change log, round-3 review fixes (2026-12-25)
-
-Fixes for the round-3 majors and the reviewers' notes; full table in `reviews/round3/resolution.md`.
-- **SEC-31** (made inline in the workflows `ci.yml`, running no kit code, in round 4): `serenity_tool kit-ancestry`, the one online step in `ci.yml`, fails unless the `serenity_*` ref is kit
-  `main` or an ancestor of it; `sync --kit` refuses non-main SHAs (`--candidate` only for `downstream`); refs must be
-  full SHAs (§3.2, §3.3 rule 1a, §4, §7.11, PLT-15b).
-- **SE-116 / ARC-74:** every `android_app_dependencies` entry has a required `when` (`plugin`, `serenity_yaml`,
-  `apps`); desugaring is derived from `flutter_local_notifications` (the `notify` capability) and also writes
-  `isCoreLibraryDesugaringEnabled`; junit from `tests.android_unit` (§3.1, §3.2, §6 table and managed files, PLT-14e,
-  PLT-35a).
-- **SE-117:** the Runner pbxproj is check-only: no remote SwiftPM reference, no local one but Flutter's generated
-  package; `sync` never writes it (§3.2, §6, §7.11, PLT-14e).
-- **SE-118:** committed `native-deps.lock` built from `native-probe/` (every kit package and app-direct plugin);
-  `lockdiff` diffs it from git, no artifacts (§1 tree, §3.3, §4, §7.11, PLT-15c).
-- **SE-119:** the tree-shaking step compares with a control baseline from the unmodified template app,
-  `workflows/tree-shake-baseline.json`, keyed by Flutter version (§4, PLT-49c; pdf-tools §8.7, PDF-E0). Moved to
-  kit's `tree-shake-baseline.json` in round 4.
-- **Architect notes:** `downstream` syncs to the PR's merge ref; only a kit PR sets `apps.yaml` `state: released`, and
-  `state` gates nothing (§3.3); `TrashRow` and the label types are defined in `serenity_ui` (§2.3, §5 W7, PLT-39b).
-- **UX note:** `RecentlyDeletedLabels.deletedDaysAgo` and `MissingMediaLabels.groupTitle` are `String Function(int)`
-  with ICU plurals in en/pt/es (§5 W7, PLT-39b).
-- **Security hand-off:** Play Billing transitive-GMS verify in PLT-13b with an exclude-then-allow fallback through
-  `forbidden_native_exceptions`; PLT-16a asserts units passes (§3.1, §3.3, Not verified).
-
-## Change log, round-4 review fixes (2026-12-25)
-
-All four round-4 questions and both engineer notes were accepted with the reviewers' recommended answers, so none is
-left for the maintainer; table in `reviews/round4/resolution.md`.
-- **Architect Q1:** the tree-shake baseline moved to kit `tree-shake-baseline.json` (gate path), regenerated in the
-  PR that bumps Flutter and checked by a kit job; `build-android.yml` reads it from the pinned kit (§1, §3.3, §4,
-  §7.11, PLT-49c; pdf-tools §8.7, PDF-E0).
-- **Architect Q2:** `native-probe` is a kit workspace member resolving from the kit lock; `sync` writes its
-  `android/`/`ios/` with every capability and every `forbidden_native_exceptions` entry (§1, §3.3, PLT-15c).
-- **Security Q1:** the kit ancestry step is inline in the workflows `ci.yml`, before `pub get`, runs no kit code,
-  checks pubspec refs and lock `resolved-ref`s and fails on any non-zero exit; fixture with a patched tool (§3.2, §4,
-  §7.11, PLT-15b).
-- **Security Q2:** an `allow` entry enforces `via` on every path to the artifact (§3.1, §3.3, PLT-16a).
-- **Engineer notes:** `xcodebuild -resolvePackageDependencies` in `native-deps`; SwiftPM binary targets recorded from
-  `swift package dump-package` (§3.3, PLT-15c, Not verified).
+- **No gates before the first store release (CR-01).** No code-owner review, no gate paths: green CI merges
+  (Dec 24 "Yes, auto-merge"). The dual-SHA `check` stays. After the first store release only `kit/policy.yaml` and
+  the publish/release workflows are code-owned, reviewed in a weekly batch that never stops a night (§7.11, Q3, Q13).
+- **Simpler supply chain (CR-05).** Retired: the GitHub App bot (PLT-1b, §3.5), fan-out, `platform-pr.yml`, the
+  `downstream` matrix, `affected`/`platform-noop`, `migrate` codemods, `native-probe`, `native-deps.lock`,
+  `lockdiff`, `forbidden_native_exceptions`, `android_app_dependencies` and the managed Gradle `dependencies {}` block
+  (PLT-14e), the pbxproj check, `tree-shake-baseline.json` and the `network_dependency_exceptions` importer/`via`/
+  `review_by` fields. Replaced by: one Gradle dependency listing grepped in `build-android` and one
+  `Podfile.lock`/`Package.resolved` grep in `build-ios` (§3.3), a pdf-tools ADR plus a one-time `--analyze-size`
+  check (PDF-E0, then monthly in PLT-54), and the nightly agent bumping each app's kit `ref` itself (§3.3). Deferred
+  until 3+ apps in a store: provenance on test APKs, the iOS binary symbol scan, `deps-health`/`outdated` (PLT-15c).
+  **Kept:** the inline kit-ancestry step in `ci.yml` (SEC-31).
+- **New `kit/policy.yaml`** holds the allowlists, banned entry points, forbidden lists and exceptions from the start,
+  so "gate only the allowlists" later is one ruleset switch (§3.1, §7.11).
+- **Device checks and native-speaker reviews are a maintainer protocol (CR-02)**, listed in `MAINTAINER.md`, never a
+  done-when; store-ready excludes them. Spikes run on the emulator or host where they can (§8 rules, Q20).
+- **Store release plan (CR-03, CR-08):** Android first for all 20; a curated iOS list with pacing, per-app identity
+  and a standard App Review note (§7.12, Q19); both store accounts as the maintainer's LTDA (Q18).
+- **iOS support card without Rate (CR-04, §7.5); title lint (CR-11, §7.6).**
+- **Units carries only what it uses (CR-06):** 14c, 14d move before compass; 16b before compass; 16d, 16e before the
+  first store upload; units 1.0 is about 27 platform PRs + 21 UNT items (§8).
+- **One script for repos (CR-07):** `scripts/create-repos.sh` creates kit and the 19 app repos with ruleset and
+  `release` environment; `MAINTAINER.md` lists every chore.
+- **Goldens: 4 variants (CR-10):** light, dark, light at 2× text, high-contrast dark, plus one tablet image of each
+  app's main screen.
+- **NIGHTS and PLATFORM name the same supporter behaviour (CR-09):** PLT-6 edits NIGHTS to "build §7.5; Q9 pending".
+- **Size:** PR-sized platform rows 97 → 94 (counting the `b…h`/`b…e` ranges); the three removed rows (14e, 15a, 15c)
+  and the five that shrank (15b, 16a, 16b, 16d, 49c) were the ones most likely to spill into several PRs each, so the
+  realistic platform total drops from about 110 to about 92 PRs. Whole programme ≈ 92 platform + 310 app ≈ **400
+  PRs**; units 1.0 ≈ 27 platform + 21 UNT ≈ 48. No bot, no rulesets per gate path, about half the maintainer setup
+  (`MAINTAINER.md`). PLATFORM.md 2,395 → about 2,000 lines.

@@ -14,6 +14,8 @@ that fades out gently. Every sound is free; nothing streams; no account.
 - Repo: `white-noise` · app id `org.serenityapps.whitenoise`
 - Display name: en **White Noise** · pt **Ruído Branco** · es **Ruido Blanco**
 - Store title (≤30): en "White Noise & Sleep Sounds" · pt "Ruído Branco e Sons p/ Dormir" · es "Ruido Blanco y Sonidos"
+- Stores: Google Play, then the App Store as the 10th and last iOS submission (PLATFORM §7.12: iOS Background Sounds
+  exists but has no mixing, sleep timer with fade or saved mixes)
 
 ## 2. Who it's for and the job
 
@@ -45,23 +47,23 @@ equivalent on most phones *(OEM skins not verified)*.
 
 **Incumbents** (research R28): [BetterSleep 10M+](https://play.google.com/store/apps/details?id=ipnossoft.rma.free),
 [White Noise Lite 5M+](https://play.google.com/store/apps/details?id=com.tmsoft.whitenoise.lite). Complaints: most
-sounds paid; overnight crashes. Our answers: every sound free; an 8-hour soak test on the reference devices is a
-release gate (F14).
+sounds paid; overnight crashes. Our answers: every sound free; an 8-hour overnight soak (F14) is a maintainer
+protocol row that must pass once before the first store release of each platform (critic CR-02).
 
 ## 4. Feature list v1.0
 
 ACs checkable with `FakeAudioEngineFactory` (its engines record loads, plays, loop regions, volumes, fades),
-`FakeAudibleSession` and `FakeClock` injected through `AppDependencies` (DECISIONS-round1 #7), unless marked *device*.
-"Relaunch" means `serenity_test` `relaunch()`; real process death is the manual "Don't keep activities" row.
+`FakeAudibleSession` and `FakeClock` injected through `AppDependencies` (DECISIONS-round1 #7), unless marked *device*:
+a *device* row is a maintainer protocol row (§10), never a done-when (critic CR-02). "Relaunch" means `serenity_test` `relaunch()`; real process death is the manual "Don't keep activities" row.
 
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
 | F1 | **Generated noises**: White, Pink, Brown; 60 s loops synthesized on device on first use (fixed seed, equal-power crossfaded seam), held in memory | Generator tests with the fixed seed: Welch PSD (4096-point Hann, 50% overlap over the 60 s loop), averaged per octave band 125 Hz–8 kHz, least-squares slope 0 / −3 / −6 dB per octave ± 1 dB/octave; seam: no sample-to-sample jump above the signal's own 99.9th-percentile step. The test FFT lives in `test/` | MVP |
 | F2 | **Recorded sounds** (~12, see §8.6): each a seamless loop with exact loop frames from the catalog; all CC0 (or CC-BY-4.0 if Q1 says yes), logged | Every file in `assets/sounds/` has an `assets/ASSETS.yaml` entry (source URL, author, licence, checked_on, original sha256, processing) and a `sounds.json` entry; `serenity_tool check` (assets) fails otherwise | MVP (6 sounds), 1.0 (all) |
-| F3 | **Gapless looping**: loop playback uses the catalog's `loopStartFrame`/`loopEndFrame` (skips MP3 encoder padding) | FakeAudioEngine receives the frame offsets for each sound; unit test: for every entry 0 ≤ start < end ≤ `frames`; *device*: 10 loop seams per sound reviewed by ear by the maintainer (Q3) and listed in `docs/sounds.md` | MVP |
+| F3 | **Gapless looping**: loop playback uses the catalog's `loopStartFrame`/`loopEndFrame` (skips MP3 encoder padding) | FakeAudioEngine receives the frame offsets for each sound; unit test: for every entry 0 ≤ start < end ≤ `frames`; *device* (protocol row WNZ-P2): 10 loop seams per sound reviewed by ear by the maintainer (Q3) and listed in `docs/sounds.md` | MVP |
 | F4 | **Mixer**: up to 5 sounds at once, each on/off and volume 0–100%, plus a master volume. While playing, toggling a tile adds or removes that layer live (150 ms fade); while stopped, toggling only selects | Enabling a 6th sound shows "Up to 5 sounds at a time" and changes nothing; volume change ramps over 150 ms (no zipper noise); stopped + toggle → no `play` call; playing + toggle → one `play(fadeIn: 150 ms)` or a 150 ms fade-out then stop | MVP |
 | F5 | **Play / pause / stop** with a 2 s fade-in on play and 1 s fade-out on stop | Play schedules each layer with `fadeIn: 2 s`; stop fades over 1 s then stops voices | MVP |
-| F6 | **Background and lock screen**: keeps playing with the screen off; lock screen shows mix name, "Stops in 23 min" when a timer runs, Play/Pause | Integration test asserts `FakeAudibleSession.start/update` with that info and controls {play, pause}; *device* see F14 | MVP |
+| F6 | **Background and lock screen**: keeps playing with the screen off; lock screen shows mix name, "Stops in 23 min" when a timer runs, Play/Pause | Integration test asserts `FakeAudibleSession.start/update` with that info and controls {play, pause}; *device*: protocol row WNZ-P1 (F14) | MVP |
 | F7 | **Sleep timer**: Off, 15, 30, 45, 60, 90 min, or custom (5 min–12 h), as wrapping `SerenityChip`s (PLATFORM §5); "+15 min"; remaining time on screen and lock screen. "+15 min" or Play during the fade cancels it and ramps layers back to their volumes over 2 s | Timer 30 min with FakeClock: fade starts at 25:00 (default fade 5 min) and playback stops at 30:00; +15 at 20:00 moves stop to 45:00; +15 at 27:00 (mid-fade) restores volumes over 2 s and moves stop to 45:00 | MVP |
 | F8 | **Fade length**: 10 s, 1 min, 5 min (default), 10 min (never longer than the timer); set only in the timer sheet, not in Settings (one home per value, UX-40) | 10 min fade with a 5 min timer → fade starts at 0:00 and lasts 5 min | 1.0 |
 | F9 | **Saved mixes**: save current as a named mix (≤30), rename, delete with Undo, reorder; 4 starter mixes (Rain & thunder, Ocean night, Campfire, Deep brown noise) that can be edited or removed | Saved mix restores identical layers and volumes after `relaunch()`; delete → Undo toast (platform accessible timeout, DECISIONS-round1 #4) | MVP (save/load/delete, starter "Deep brown noise"), 1.0 (reorder, other starters) |
@@ -69,7 +71,7 @@ ACs checkable with `FakeAudioEngineFactory` (its engines record loads, plays, lo
 | F11 | **Interruptions**: pause on a call or alarm; resume automatically when the system says playback may resume; headphones unplugged → pause | `FakeAudibleSession` emits `interrupted` → paused; `resumable` → playing; `becomingNoisy` → paused | MVP |
 | F12 | **Play with other apps' audio** option (default off: starting a mix pauses other media like any player) | With it on, `AudioEngineFactory.init(AudioProfile.mixWithOthers)` | 1.0 |
 | F13 | **Process-death and reboot safety**: mix, volumes and timer settings persist; a killed app doesn't restart playback by itself | `relaunch()` while playing → the mix shows paused, ready, no `play` call | MVP |
-| F14 | **Overnight stability**: 8 h playback with 3 layers and the screen off without a crash, dropout or memory growth > 10% | *device* soak on the reference Android phone and iPhone, logged in `docs/perf.md` (memory at 0/4/8 h, battery used) — release gate | 1.0 |
+| F14 | **Overnight stability**: 8 h playback with 3 layers and the screen off without a crash, dropout or memory growth > 10% | *device* (protocol row WNZ-P1): overnight soak on an Android phone (and an iPhone before the iOS submission), logged in `docs/perf.md` (memory at 0/4/8 h, battery used); must pass once before that platform's first store release. Emulator: a 1 h screen-off run with 3 layers shows no crash and memory growth ≤10% | 1.0 |
 | F15 | **Screen reader**: each sound tile announces name, on/off and volume; volume adjustable with increase/decrease actions; timer and play state announced | a11y suite; semantics actions test | MVP |
 | F16 | **Export/import** saved mixes (JSON envelope) via the single "Back up mixes" row (sheet: Export / Import); value ranges (§8.7) validated before the preview | Round-trip test; a mix referencing an unknown sound id imports without that layer and says "1 sound isn't in this version"; fuzz cases (volume −1 or 50, 6+ layers, 31+ mixes, name of 10 000 chars) refused whole | 1.0 |
 
@@ -87,7 +89,8 @@ next/previous to cycle mixes, Wear OS/Watch, Chromecast/AirPlay controls beyond 
 - No sleep tracking, microphone use or "sleep score".
 - No paid or locked sounds, no "premium" badge on any tile (ANTI-FEATURES 3).
 - No supporter card while playing or with a timer pending; only when stopped and idle ≥2 s on Sounds (PLATFORM §7.5
-  rules per DECISIONS-round1 #3). Slot: below the Play control, in the layout flow, never over the tile grid.
+  rules per DECISIONS-round1 #3), and never at night (critic CR-16): `isIdle` is false between 21:00 and 08:00
+  local time on the injected `Clock`, and within 10 min after a sleep timer ended. Slot: below the Play control, in the layout flow, never over the tile grid.
 - Never removes a sound id in an update (saved mixes would silently change); a sound pulled for licence reasons is
   replaced by the closest one and the release notes say so.
 
@@ -126,7 +129,7 @@ lib/
                     mix.dart, timer_settings.dart
   domain/noise/     noise_generator.dart   white (xorshift + Box–Muller), pink (Paul Kellet's filter), brown (leaky
                                            integrator, normalized); equal-power seam crossfade; returns WAV bytes;
-                                           runs in Isolate.run (≈2.6 M samples, well under 300 ms on the reference phone)
+                                           runs in Isolate.run (≈2.6 M samples, well under 300 ms; emulator-measured)
   domain/catalog/   sound_catalog.dart     SoundCatalog.fromJson(String) → Result<SoundCatalog>, parsed with
                                            dart:convert from assets/sounds/sounds.json (id, category, nameKey,
                                            iconKey, file, frames, loopStartFrame, loopEndFrame); no codegen, no yaml
@@ -256,15 +259,23 @@ tests for its own ACs (DECISIONS-round1 #6); WNZ-13 only reviews wording and tak
 | WNZ-3 | Domain: noise generator (F1, Welch-PSD slope test), `SoundCatalog.fromJson` + `sounds.json`, mix model | Spectral-slope and seam tests green; catalog test on the real file |
 | WNZ-4 | `assets/ASSETS.yaml` entries for the generated catalog file + `tool/sounds/README.md` (offline processing and seam steps) | `serenity_tool check` (assets) green; a missing entry or a disallowed licence turns it red |
 | WNZ-5 | `MixSession` use case on fakes: layers, loop frames, live toggle vs select, fades, limit, interruptions via `FakeAudibleSession`, resume last (F3–F5, F10, F11, F13) | Use-case tests per AC incl. `relaunch()` |
-| WNZ-6 | Sounds screen with app-local mixer tile and generated noises; first-launch "Deep brown noise" preselected (F4, F10, F15) | Goldens light/dark ×8 + tablet; a11y; integration test fresh install → Play in 1 tap |
-| WNZ-7 | Background playback through `AudibleSession` + lock screen + sleep timer with cancellable fade, chip presets (F6, F7) | Integration test on fakes incl. +15 mid-fade; *device* 1 h locked run |
+| WNZ-6 | Sounds screen with app-local mixer tile and generated noises; first-launch "Deep brown noise" preselected (F4, F10, F15) | Goldens ×4 + tablet; a11y; integration test fresh install → Play in 1 tap |
+| WNZ-7 | Background playback through `AudibleSession` + lock screen + sleep timer with cancellable fade, chip presets (F6, F7) | Integration test on fakes incl. +15 mid-fade; emulator 1 h screen-off run (real phone overnight: protocol row WNZ-P1) |
 | WNZ-8 | MVP recorded sounds processed and logged (needs WNZ-2 answer) (F2 MVP) | `serenity_tool check` green; `docs/sounds.md` seam results; maintainer listening note |
 | WNZ-9 | Saved mixes: save/load/delete (F9 MVP) | `relaunch()` persistence test |
 | — | **MVP done**: test build to maintainer | |
 | WNZ-10 | Remaining sounds, starter mixes, reorder, fade length, mix-with-others (F2, F8, F9, F12) | Tests; the core licences page lists every sound |
 | WNZ-11 | Export/import with value-range validation (F16), sound credits on the core licences page | Round-trip test incl. unknown sound id and semantic fuzz cases |
-| WNZ-12 | 8 h soak on both reference devices (F14) | Results in `docs/perf.md` |
-| WNZ-13 | Store listing (no health claims), screenshots, `store-answers.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0 |
+| WNZ-12 | Emulator 1 h screen-off run with 3 layers (F14 emulator part) + `docs/device-protocol.md` with the overnight steps | memory log in `docs/perf.md`; growth ≤10% (the overnight soak is protocol row WNZ-P1) |
+| WNZ-13 | Store listing (no health claims), screenshots, `store-answers.md`, icon, supporter slot with the night rule (§5), DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0; `isIdle` tests: false at 21:00, 02:00 and 07:59, true at 08:00 when stopped ≥2 s, false 9 min after a sleep timer ended |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| WNZ-P1 | Overnight soak (F14), **release gate** for each platform's first store release | Play a 3-layer mix overnight, screen off, charger off; in the morning it still plays; note battery used | 5 (+ overnight) |
+| WNZ-P2 | Loop seams (F3, Q3) | Listen through each recorded sound's loop point, headphones on; note any click | 20 |
+| WNZ-P3 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 

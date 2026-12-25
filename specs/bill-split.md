@@ -9,6 +9,7 @@ group has one currency; expenses in other currencies use a rate you type (no net
 QR code, a text code you can paste into any chat, or a file, and importing the same group again merges the changes.
 Repo `bill-split`, app id `org.serenityapps.billsplit` (no dash allowed in Android ids).
 Store names: en **Split: Bills & Tips** · pt **Divide: Contas e Gorjetas** · es **Divide: Cuentas y Propinas**.
+Stores: Google Play, then the App Store as the 7th iOS submission (PLATFORM §7.12: no built-in splitter).
 
 ## 2. Who it's for and the job
 Friends on a trip, housemates, a table at a restaurant.
@@ -245,10 +246,18 @@ integration test for its own ACs; BSP-14 only reviews wording. Property and fuzz
 | BSP-11 | Import: paste code + file + preview + replace (loss named, snapshot Undo) / keep both | F10 AC (paste, file, replace + Undo) |
 | BSP-12 | Import: scan QR (camera, asked on "Scan QR" tap) + from photo | F10 AC (scan with fake frames, photo with fixture image) |
 | BSP-13 | Backup export/import + CSV; Recently deleted screen | F15, F17 ACs |
-| BSP-14 | Wording review en/pt/es, listing, store answers, icon | **MVP done** |
+| BSP-14 | Wording check en/pt/es (es machine-checked; pt review is protocol row BSP-P2), listing, store answers, icon | **MVP done** |
 | BSP-15 | GroupMerger + merge preview (future-date flags) + Undo | F11 AC |
 | BSP-16 | Sums in amount fields; "This is me"; Quick split → group | F13, F14, F16 ACs |
-| BSP-17 | 1.0 RC: DELIGHT pass, restore test | Release PR ✅ |
+| BSP-17 | 1.0 RC: DELIGHT pass, restore test, `docs/device-protocol.md` | Release PR ✅ |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| BSP-P1 | Two-phone share | Make a group, show its QR, scan it with a second phone (or a screenshot): same totals on both | 5 |
+| BSP-P2 | pt wording (optional) | Read the pt screens and store text | 10 |
+| BSP-P3 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 1. **No sync, ever: groups move by QR, text code or file, with merge on re-import?** Recommended: **yes**. Sync needs a

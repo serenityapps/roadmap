@@ -7,6 +7,7 @@ A small, private habit tracker: yes/no and number habits, flexible schedules, a 
 screen, per-habit reminders, history with a calendar heatmap, and Android home-screen widgets. All data stays in
 one local SQLite database with JSON/CSV export. Repo `habits`, app id `org.serenityapps.habits`.
 Store names (≤30 chars): en **Habits: Simple Tracker** · pt **Hábitos: rastreador simples** · es **Hábitos: registro simple**.
+Stores: Google Play, then the App Store as the 6th iOS submission (PLATFORM §7.12: no built-in habit tracker).
 
 ## 2. Who it's for and the job
 People who want to build or keep a few routines (drink less coffee, read, stretch, take a walk) without an account,
@@ -249,8 +250,8 @@ with a "Done" action (non-foreground, `authenticationRequired` when names are hi
 ## 9. Risks and unknowns
 1. **Background isolate writes** (F9, F13): two Flutter engines with separate SQLite connections to one file.
    WAL + busy_timeout should serialise writes; the risk is the foreground VM showing stale data. Spike in PLT-44
-   before F9: `BackgroundHarness` toggles while the app is open, then the test checks reload; one manual shade tap on
-   the reference phone. Fallback: actions with `showsUserInterface: true` (opens the app) — worse UX, still correct.
+   before F9: `BackgroundHarness` toggles while the app is open, then the test checks reload; a real shade tap is
+   maintainer protocol row HAB-P1 (critic CR-02). Fallback: actions with `showsUserInterface: true` (opens the app) — worse UX, still correct.
 2. **home_widget interactive callbacks** on both platforms (iOS needs iOS 17 AppIntents) **(verify in PLT-43)**.
 3. **OEM battery killers** can delay or drop inexact reminders (Xiaomi, some Samsung). Habit reminders are
    low-stakes; the status card links to the system battery page (no ignore-optimisation request, PLATFORM §7.2).
@@ -276,11 +277,20 @@ integration test for its own ACs; HAB-13 only reviews wording.**
 | HAB-10 | Archive, reorder, delete with Undo, Recently deleted (30-day purge) | F11, F17 ACs |
 | HAB-11 | Export JSON/CSV, import with preview + EnvelopeMigrator + value limits | F12 AC; import of a newer schemaVersion shows "Update the app"; semantic-mutation fuzz cases refused with no write |
 | HAB-12 | Settings (3 app rows), names hidden on the lock screen by default, Help tips (incl. "Rest day and notes: long-press a day, or open the habit and tap the day in the calendar") | Settings golden; channel visibility and `authenticationRequired` tests |
-| HAB-13 | Wording review en/pt/es, store listing, screenshots, store answers, icon | `serenity_tool check` + store length checks green — **MVP done** |
-| HAB-14 | Android widgets (single toggle + Today), id validation, `exported="false"` receiver | F13 AC (`BackgroundHarness.fireWidgetAction`); widget tap row in the release protocol |
+| HAB-13 | Wording check en/pt/es (es machine-checked; pt review is protocol row HAB-P3), store listing, screenshots, store answers, icon | `serenity_tool check` + store length checks green — **MVP done** |
+| HAB-14 | Android widgets (single toggle + Today), id validation, `exported="false"` receiver | F13 AC (`BackgroundHarness.fireWidgetAction`); widget tap is protocol row HAB-P2 |
 | HAB-15 | Check-in notes | F14 AC |
-| HAB-16 | 1.0 RC: DELIGHT pass, perf numbers, restore test from Auto Backup | Release PR checklist ✅ |
+| HAB-16 | 1.0 RC: DELIGHT pass, emulator perf numbers, restore test from Auto Backup (`bmgr` on the emulator), `docs/device-protocol.md` | Release PR checklist ✅ |
 | HAB-17 | iOS widgets (after Apple account) | F16 AC |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| HAB-P1 | Notification actions | Let a reminder fire, tap "Done" in the shade with the app open and closed: today shows it ticked | 5 |
+| HAB-P2 | Widgets (F13) | Add both widgets, tick a habit from each; reboot the phone: widgets still right, reminders still fire | 10 |
+| HAB-P3 | pt wording (optional) | Read the pt screens and store text | 10 |
+| HAB-P4 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 1. **Keep streaks (current/best) at all?** Recommended: **yes**, neutral copy only; tracking a streak is the job of

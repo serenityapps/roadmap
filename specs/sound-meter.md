@@ -13,7 +13,9 @@ phone can and can't measure, and exports a session as CSV. Nothing is recorded o
 
 - Repo: `sound-meter` · App id: `org.serenityapps.soundmeter` (no hyphen allowed in an Android package name)
 - Launcher name: en "Sound Meter", pt "Decibelímetro", es "Sonómetro"
-- Store name (≤30): en "Sound Meter dB – No Ads" · pt "Decibelímetro – Sem Anúncios" · es "Sonómetro dB – Sin Anuncios"
+- Store name (≤30): en "Sound Meter: dB Level" · pt "Decibelímetro: Nível de Som" · es "Sonómetro: Nivel en dB"
+  (critic CR-11: no promotional words in titles, PLATFORM §7.6)
+- Stores: Google Play, then the App Store as the 2nd iOS submission (PLATFORM §7.12: the iPhone has no dB meter)
 - `serenity.yaml`: `network: false`, `capabilities: [mic, permissions, text]`, `haptics: false` (the app fires no
   haptics, so core hides the row, UX-10), `locales: [en, pt, es]`, permissions `android: [RECORD_AUDIO]`,
   `ios: [NSMicrophoneUsageDescription]`
@@ -162,9 +164,10 @@ ui/
   ([Android CDD 5.4.2](https://android.googlesource.com/platform/compatibility/cdd/+show/refs/tags/android-platform-12.1.0_r10/5_multimedia/5_4_audio-recording.md)):
   20·log10(2500/32768) = −22.35 dBFS, so the Android default offset is **112.4 dB** (sensitivity is only a SHOULD,
   so calibration still matters). `UNPROCESSED` has no such sensitivity rule; if used, the same default applies with
-  the "Default calibration" label. iOS has no published equivalent: the default offset is measured on the reference
-  iPhone against NIOSH's free Sound Level Meter app ([NIOSH, 2017](https://cdc.gov/niosh/bulletin/2017/sound-app.html))
-  and recorded in `DECISIONS.md` **(do in SND-4)**.
+  the "Default calibration" label. iOS has no published equivalent: until the maintainer measures it against NIOSH's
+  free Sound Level Meter app ([NIOSH, 2017](https://cdc.gov/niosh/bulletin/2017/sound-app.html)) in protocol row
+  SND-P1, the iOS default is the Android value with the label "Not calibrated on this iPhone yet" (critic CR-02); the
+  measured value goes in `DECISIONS.md` before the iOS submission.
 
 ### 8.2 Shared packages and design-system components
 
@@ -217,17 +220,16 @@ import is N/A (a measurement log is not something to re-import).
   response (63% at τ), Leq with known mixes, over-range ratio, CSV escaping, offset mapping.
 - View model: `FakeMicInput` scripts (normal, silence, clipping, interruption, error), `InlineStreamWorker`,
   `FakeClock`.
-- Device (manual, per release, logged in `docs/perf.md`): reading vs NIOSH SLM app on the reference iPhone and a
-  quiet-room/loud-music pair on the reference Android phone; CPU use while measuring.
+- Device: maintainer protocol rows SND-P1–P3 (§10), logged in `docs/perf.md`; not done-whens (critic CR-02).
 
 ## 9. Risks and unknowns
 
 - **OEM processing**: some Android phones apply processing even on `VOICE_RECOGNITION` despite the CDD; readings
-  can be off by several dB. Mitigation: calibration, honest label. Spike on two phones in PLT-28.
+  can be off by several dB. Mitigation: calibration, honest label. Real phones: protocol row SND-P2.
 - **iOS AGC** if `.measurement` mode isn't applied (PLATFORM verify item): would compress loud readings; the Swift
   fallback is planned (§8.4).
 - **Mic ceiling**: phone mics clip somewhere around the loud end of everyday sound; F9 shows over-range rather
-  than a wrong number. The exact ceiling varies by phone **(no source; measured per reference device)**.
+  than a wrong number. The exact ceiling varies by phone **(no source; noted in protocol row SND-P2)**.
 - **Store review**: Apple 4.2 is low risk (no built-in on iPhone). Play: microphone permission with a clear purpose
   and no background use needs no extra declaration **(verify)**.
 - **Health wording**: the scale cites NIDCD and avoids advice beyond it; Help says to see a professional for
@@ -244,8 +246,8 @@ references stay stable.
 | SND-0 | Repo from template, `new-app sound-meter --id soundmeter`, names, `serenity.yaml` | CI green; release permissions = RECORD_AUDIO (+ billing) | PLT-14, PLT-28, repo created |
 | SND-1 | Domain: weighting filters (A, C, Z), time weighting, Leq, over-range, SPL mapping, `MeterPipeline` step | 100% unit tests incl. filter response vs IEC 61672-1 Annex E at 16, 44.1 and 48 kHz, and Leq mixes | SND-0 |
 | SND-2 | `MeterViewModel` on `StreamWorker` (`InlineStreamWorker` in tests) + `FakeMicInput`: start/stop, permission states, interruptions, lifecycle (F1, F2, F3, F10, F16) | VM 100%; ACs on fakes | PLT-21, PLT-28 (+ §8.4 additions, `StreamWorker`), SND-1 |
-| SND-3 | Meter screen: `BigReadout`, `ArcGauge`, `StatTriplet`, Start/Stop, states | goldens ×8 + tablet + landscape; F1/F2/F3 ACs | SND-2, PLT-28 (W4), PLT-19 (W2) |
-| SND-4 | Calibration sheet + defaults (Android 112.4; iOS measured vs NIOSH app, recorded in DECISIONS) (F6); `CalibrationRepository` on `PrefKey(store: PrefStore.deviceLocal)` | F6 AC; DECISIONS line with the measured iOS value; restore test: offset back to default, settings kept | SND-3, PLT-20 |
+| SND-3 | Meter screen: `BigReadout`, `ArcGauge`, `StatTriplet`, Start/Stop, states | goldens ×4 + tablet + landscape; F1/F2/F3 ACs | SND-2, PLT-28 (W4), PLT-19 (W2) |
+| SND-4 | Calibration sheet + defaults (Android 112.4; iOS 112.4 labelled "Not calibrated on this iPhone yet" until protocol row SND-P1) (F6); `CalibrationRepository` on `PrefKey(store: PrefStore.deviceLocal)` | F6 AC; iOS label test; restore test: offset back to default, settings kept | SND-3, PLT-20 |
 | SND-5 | Live chart with reference lines; Hold with `FreezeToggle` (F4, F12) | ACs; chart goldens | SND-3 |
 | SND-6 | Weighting/response settings + labels (F5), settings screen (F14) | ACs | SND-3, PLT-13 |
 | SND-7 | Reference scale sheet with NIDCD source (F7) + honest-range UI (F9) + inline tip | ACs; goldens | SND-3 |
@@ -254,8 +256,16 @@ references stay stable.
 | SND-10 | Keep screen on (F13), supporter idle hook (F15), Help text | ACs | PLT-13 |
 | SND-11 | Dropped: the offset is on `deviceLocal` from SND-4, restore test moved there | — | — |
 | SND-12 | Screenshots per locale + pseudo-locale run (AC tests already live in each item) | green on emulator | PLT-16 |
-| SND-13 | Icon, store listing en/pt/es (no "certified" wording), store answers, privacy manifest, device accuracy log | `serenity_tool store` green | PLT-16 |
+| SND-13 | Icon, store listing en/pt/es (no "certified" wording), store answers, privacy manifest, `docs/device-protocol.md` (rows below) | `serenity_tool store` green (length and title lint) | PLT-16f |
 | SND-14 | 1.0.0 RC: DELIGHT checklist, size budget, CHANGELOG, test build | `test-build` APK at 1.0.0 | all |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| SND-P1 | iOS default offset (before the iOS submission only) | On an iPhone, NIOSH SLM app and ours side by side, 1 min each in a quiet room and with music: set our offset so Leq matches; the agent writes the value into `DECISIONS.md` | 15 |
+| SND-P2 | Android readings | Quiet room and loud music, compare with any meter you trust (or NIOSH on an iPhone): within a few dB, over-range shows instead of a wrong number at the loud end | 10 |
+| SND-P3 | Cold start, "Don't keep activities" (D06, D22), CPU | As in units' protocol; phone not warm after 10 min measuring | 15 |
 
 ## 11. Questions for the maintainer
 

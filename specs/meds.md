@@ -8,6 +8,10 @@ an end date, as-needed), reminders with Taken / Snooze actions and follow-ups, e
 allows them, a visible "next reminder" and a reminder health check, refill counts, history, an optional app lock and a
 report for your doctor (PDF + CSV). It never gives dosing or medical advice. Repo `meds`, app id `org.serenityapps.meds`.
 Store names: en **Meds: Pill Reminder** · pt **Remédios: Lembrete** · es **Medicinas: Recordatorio**.
+**Critic round (CR-15, CR-03):** meds stays in the build list only on the maintainer's answer to Q1; if kept, it is built
+last, ships on **Google Play only** (iOS 16+ Health has Medications with dose reminders; PLATFORM §7.12), in **en and pt
+only** until es medical wording has a named reviewer or the maintainer accepts machine-checked es, and it doesn't go to
+the store until the maintainer's device protocol (`docs/reliability.md`, rows MED-P1–P4) has passed once.
 
 ## 2. Who it's for and the job
 People on regular medication (and people managing their own course of antibiotics or supplements) who want
@@ -166,9 +170,10 @@ are derived state, never the source of truth; the DB is. A reconcile is idempote
   follow-up cancellation, budget truncation; repository tests; background actions through `BackgroundHarness`
   (`fireNotificationAction`) in emulator integration tests; system events (`BOOT_COMPLETED`,
   `MY_PACKAGE_REPLACED`, `TIMEZONE_CHANGED`, `TIME_SET`, exact-alarm permission change, `dumpsys deviceidle
-  force-idle`) through the two-phase `system-events: true` host step of `integration-test.yml`; a manual device
-  protocol in `docs/reliability.md` (reference phones, real reboot, notification-shade taps, Doze, OEM battery
-  saver, airplane mode, 7-day soak) run before every release. No meds-only Patrol ADR: meds follows the org-wide
+  force-idle`) through the two-phase `system-events: true` host step of `integration-test.yml`; a maintainer device
+  protocol in `docs/reliability.md` (rows MED-P1–P4 in §10: real reboot, notification-shade taps, Doze, OEM battery
+  saver, airplane mode, 7-day soak) that must pass once before the first store release and again before any release
+  that touches scheduling (critic CR-02/CR-15). No meds-only Patrol ADR: meds follows the org-wide
   runner decision (PLATFORM ARC-04); if Patrol is adopted there, the permission-dialog tests use `runner: patrol`.
 
 ### 8.3 Shared packages and new shared pieces
@@ -242,7 +247,7 @@ pure-Dart reader of our own writer's output, cross-checked against `pdftotext` i
 | Package | Version | Publisher | Licence | GMS/Firebase/network | Why |
 | --- | --- | --- | --- | --- | --- |
 | `local_auth` (+ `local_auth_android` 2.4.0) | 3.0.4 | flutter.dev | BSD-3 | none; adds `USE_BIOMETRIC` | App lock adapter for core `AppLockGate`; already pre-listed for meds in PLATFORM §2.2 |
-`local_auth` goes into `platform.yaml` `app_direct_dependencies` (`local_auth: [meds]`) and `serenity_versions`.
+`local_auth` goes into `policy.yaml` `app_direct_dependencies` (`local_auth: [meds]`) and `serenity_versions`.
 The `pdf` package is no longer app-direct: it is inside kit `serenity_pdf` (decision 8), so the `pdf: [meds]`
 allowlist line is removed. `local_auth` needs `MainActivity : FlutterFragmentActivity` (managed by sync for this app).
 
@@ -283,10 +288,11 @@ allowlist entry), `android: {exact_alarm: schedule}`, `notify: {system_changes: 
 Kit prerequisites (PLATFORM round 2 ids): PLT-33, PLT-39b (`RecentlyDeletedList`, round 3b), PLT-35 (incl. §8.3 item 2 content fields and item 3 priorities), PLT-21, PLT-43 (W9),
 PLT-44 (incl. `BackgroundTask.run`, `BackgroundHarness`), PLT-45 (§8.3 item 1, status card, window report), PLT-42 (incl. `Recurrence` limits and `"v"`), PLT-29, PLT-46, PLT-52; PLT-49a/49b (`serenity_pdf` writer, `PdfReportBuilder`, `PdfTextOracle`; decision 8); PLT-52b (core `AppLockGate`, decision 15); the `system-events` input of `integration-test.yml`.
 **Every item adds its strings in en, pt (Brazilian) and es (neutral Latin American) in the same PR and writes the
-integration test for its own ACs; MED-13 keeps only the native-speaker review of medical wording and the listing.**
+integration test for its own ACs (critic round: es strings are written but stay off in release builds until Q1's es
+condition is met); MED-13 keeps the wording check and the listing.**
 | Id | Item | Done when |
 | --- | --- | --- |
-| MED-0 | Spike: exact vs inexact delivery under forced Doze on the reference phone; tz change with app killed; iOS wall-clock trigger + 64 cap | `docs/decisions/0002-reliability.md` with measurements; go/no-go for `exactAllowWhileIdle` |
+| MED-0 | Spike on the emulator (critic CR-15): exact vs inexact delivery under `dumpsys deviceidle force-idle`; tz change with app killed; iOS simulator wall-clock trigger + 64 cap | `docs/decisions/0002-reliability.md` with emulator measurements; ADR default: `exactAllowWhileIdle` when granted, inexact allow-while-idle otherwise; real-phone confirmation is protocol row MED-P1 |
 | MED-1 | Repo from template, serenity.yaml, PRODUCT.md (F1–F18), `docs/reliability.md` protocol | CI green |
 | MED-2 | Domain: Schedule/Recurrence mapping, DosePlanner (slots, follow-ups, courses, every-N, DST, tz, budget priorities, safety net) | 100% coverage; fixture table of 40+ cases |
 | MED-3 | DB v1 + repositories (versioned schedules) + migration fixtures | Repo tests incl. edit-forward semantics |
@@ -301,20 +307,33 @@ integration test for its own ACs; MED-13 keeps only the native-speaker review of
 | MED-10 | History with `HistoryView` + day sheet | F13 AC |
 | MED-11 | Medicines list, archive, delete Undo, Recently deleted, backup export/import with value limits | F17 AC; semantic-mutation fuzz cases refused with no write |
 | MED-12 | Settings (5 app rows), Help ("how reminders work on your phone", "what Meds doesn't do", backups line), About disclaimer | goldens; copy reviewed against anti-features |
-| MED-13 | Native-speaker review of medical wording in pt and es, listing without claims, store answers, icon | **MVP done**; device protocol run 1 logged |
+| MED-13 | Medical wording check (en; pt machine-checked, maintainer review is protocol row MED-P4; es machine-checked and off in release until Q1's es condition), listing without claims, store answers, icon | **MVP done** (store-ready waits for protocol rows MED-P1–P3, below) |
 | MED-14 | Supply + refill reminders | F12 AC |
 | MED-15 | Doctor report (ReportBuilder, `serenity_pdf` `PdfReportBuilder` with Noto, CSV, core `WorkDir` session files) | F14 AC (`PdfTextOracle` finds every row) |
 | MED-16 | App lock on core `AppLockGate` + `local_auth` adapter + recents hiding | F15 AC (every route, monotonic timeout, each auth outcome) |
-| MED-17 | 1.0 RC: DELIGHT pass, 7-day device soak per `docs/reliability.md`, restore test | Release PR ✅ |
+| MED-17 | 1.0 RC: DELIGHT pass, emulator 4 h soak in one CI job (real alarms every 15 min, forced idle every hour; none later than the ADR tolerance), restore test, `docs/reliability.md` final | Release PR ✅; the 7-day soak is protocol row MED-P2 |
+
+### Maintainer protocol (critic CR-02/CR-15: not done-whens, but **meds goes to the store only after P1–P3 pass once**)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| MED-P1 | Doze and exact alarms | Add a test medicine with reminders every 30 min, unplug, leave the phone untouched 3 h: every reminder on time (±1 min with Alarms & reminders on; note the delay with it off) | 5 (+ 3 h) |
+| MED-P2 | 7-day soak | Keep 2 test medicines (morning and evening) for a week of normal use; log any late or missed reminder in an issue | 5 (+ 7 days) |
+| MED-P3 | Reboot, update, time zone, shade actions | Reboot; install the next test APK over it; change the time zone; tap Taken and Snooze from the shade and the lock screen (app lock on and off) | 15 |
+| MED-P4 | pt medical wording (optional) | Read the pt screens, Help and store text for wrong medical terms | 15 |
 
 ## 11. Questions for the maintainer
-1. **Ship meds even though a missed reminder can cause harm?** Recommended: **yes, last in the build order as
-   planned**, with reliability as MVP scope, the device protocol before every release, and store text that never
-   promises "never miss a dose". The research shows real demand and real harm from the incumbents (missed reminders,
-   data sharing).
-2. **Enroll the Apple Developer account as an organization (your LTDA) rather than as an individual?**
-   Recommended: **yes**: it removes the App Store 5.1.1(ix) "regulated field" question for meds, and the seller name
-   then matches across all 20 apps. Decide before buying the Apple account.
+1. **(Sharpened in the critic round, CR-15) You held back the period tracker because you "don't want that risk
+   yet". A medication reminder where a missed alert can cause harm carries at least as much risk. Keep meds in the
+   20 (built last, Google Play only, en and pt only, and not in the store until your own device protocol MED-P1–P3
+   has passed once), or swap it for the next-ranked idea (breathing timer or video compressor; water is already
+   in)?** Recommended: **keep it on those terms**; otherwise swap. The research shows real demand and real harm from
+   the incumbents (missed reminders, data sharing), store text never promises "never miss a dose", and the protocol is
+   about 30 minutes of your time plus a week of carrying the phone. Spanish ships only once a named reviewer has read
+   the medical wording, or you accept machine-checked es.
+2. **Enroll the Apple Developer account as an organization (your LTDA) rather than as an individual?** Folded into
+   PLATFORM Q18 (critic CR-08: both store accounts as the LTDA). Meds itself is Google Play only for now (§1), so the
+   5.1.1(ix) question applies only if meds ever goes to iOS.
 3. **Doses follow local clock time after a time-zone change (with a banner), no "keep home time" option in v1?**
    Recommended: **yes**: matches what Apple Health and most users expect; the option can come later.
 4. **App lock optional and off by default; no database encryption?** Recommended: **yes**: the lock covers someone

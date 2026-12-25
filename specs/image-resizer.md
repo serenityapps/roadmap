@@ -17,6 +17,7 @@ changed. Everything runs on the phone.
 | Launcher name | en "Resize" · pt "Redimensionar" · es "Redimensionar" |
 | Store title (≤30) | en "Image Resizer & Photo Info" · pt "Redimensionar Fotos" · es "Redimensionar Fotos" |
 | Short description | en "Resize, compress and convert photos. Remove location and hidden info. No ads, no tracking." |
+| Stores | Google Play, then the App Store as the 8th iOS submission (PLATFORM §7.12: Photos can drop location but can't resize, target a size or strip the rest in a batch) |
 
 ## 2. Who it's for and the job
 
@@ -79,7 +80,7 @@ UI tests use `FakePhotoPicker`/`FakeIncomingShare`/`FakeGallerySaver`/`FakeFileS
 | F10 | Output actions | `OutputPanel`: Share (primary), Save to Photos (new copies in an album named after the app; originals untouched), Save as files: one file → the system save dialog (`FileSaver.saveAs`); several files → **one folder picker** (Android `ACTION_OPEN_DOCUMENT_TREE`, iOS folder picker) and all files written there with progress (`FileSaver.saveAllTo`, UX-43); a name clash in the folder gets " (2)"; summary "12 photos · 38.2 MB → 4.1 MB" | MVP |
 | F11 | Batch with progress | 50 fixture photos process with a determinate `ProgressPanel`, cancellable; cancel keeps finished outputs and says "8 of 50 done"; a corrupt file is skipped and listed without stopping the batch | MVP |
 | F12 | Orientation correct | Fixtures with EXIF orientations 1–8 all come out upright when viewed by a decoder that ignores EXIF (re-encode) or with a minimal Orientation tag (lossless mode) | MVP |
-| F13 | Large and odd images | Resize always decodes natively at the target size (`flutter_image_compress` `minWidth/minHeight`); `image` reads only headers and metadata (`JpegDecoder.startDecode`), never full pixels, for inputs >12 MP (SE-78). Images over 100 MP (header check, kit rule PLATFORM SEC-14) show "This image is too large for this phone" and are skipped; 16-bit PNG and CMYK JPEG decode or fail with a clear message. Host tests use header-only 48 MP/100 MP fixtures; 48 MP peak memory is a *device* row in `docs/perf.md` | MVP |
+| F13 | Large and odd images | Resize always decodes natively at the target size (`flutter_image_compress` `minWidth/minHeight`); `image` reads only headers and metadata (`JpegDecoder.startDecode`), never full pixels, for inputs >12 MP (SE-78). Images over 100 MP (header check, kit rule PLATFORM SEC-14) show "This image is too large for this phone" and are skipped; 16-bit PNG and CMYK JPEG decode or fail with a clear message. Host tests use header-only 48 MP/100 MP fixtures; 48 MP peak memory is protocol row IR-P2 (logged in `docs/perf.md`; emulator number per release) | MVP |
 | F14 | Output naming | With "Remove photo info" on and "Keep date taken" off (the defaults), files are named `photo-<n>-<W>x<H>.<ext>` (n = position in the batch; `photo-<n>.<ext>` in info-only mode), because camera names like `PXL_20261225_143002123.jpg` carry the date and time taken (SEC-22). A switch "Keep original file names" (off) under More options, or turning photo info removal off, gives `<original-name>-<W>x<H>.<ext>` (or `-noinfo`). Names are sanitized; no path or user name leaks. AC: inputs `PXL_20261225_143002123.jpg`, `IMG_20261225_143002.jpg`, `20261225_143002.jpg`, `IMG_1234.HEIC` give default names with no run of 8 digits | MVP |
 | F15 | Saved presets | "Save as preset" stores the current mode, size, format, quality and info setting under a name; presets list on the edit screen; the last used is preselected; presets export/import with the core envelope | 1.0 |
 | F16 | Keep date taken (option) | One setting, off by default, shown as a Settings row and repeated (same value) in Edit's photo info section: when on, DateTimeOriginal is kept and the report marks Date as "Will be kept" | 1.0 |
@@ -188,7 +189,7 @@ All through kit packages; no app-direct dependency.
 | Package (via) | Publisher | Licence | GMS/ML Kit/Firebase | Network | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `image` 4.14.0 (`serenity_image`) | taosengine.com | MIT | no | no | EXIF read/write, PNG/JPEG/WebP decode, pure Dart |
-| `flutter_image_compress` 2.5.1 (`serenity_image`) | fluttercandies.com | MIT | no | no | Native decode/resize/encode; HEIC input on iOS and Android 9+ **(verify Android HEIC decode on the reference phone)**; WebP output on iOS needs the libwebp coder it bundles **(verify)**. We still run our own strip pass on its output so metadata removal doesn't depend on its `keepExif` behaviour |
+| `flutter_image_compress` 2.5.1 (`serenity_image`) | fluttercandies.com | MIT | no | no | Native decode/resize/encode; HEIC input on iOS and Android 9+ **(verify Android HEIC decode on the emulator in IR-0; real phones in protocol row IR-P1)**; WebP output on iOS needs the libwebp coder it bundles **(verify)**. We still run our own strip pass on its output so metadata removal doesn't depend on its `keepExif` behaviour |
 | `image_picker` 1.2.4, `receive_sharing_intent` 1.9.0 (`serenity_files`) | flutter.dev, kasem.dev | Apache-2.0/BSD-3, Apache-2.0 | `image_picker_android` declares a disabled `com.google.android.gms.metadata.ModuleDependencies` service entry so Play services can install the backported photo picker on old phones; it's a manifest hint, not a GMS library (checked in its manifest) | no | — |
 | `gal` 3.0.2 (`serenity_files` `GallerySaver`) | midoridesign.studio (verified) | BSD-3 | no | no | Released 2026-12-15; no manifest permissions of its own |
 
@@ -223,8 +224,10 @@ manifest is not a pref and is never backed up.
 ## 9. Risks and unknowns
 
 1. **Lossless strip correctness** across real phone files (Samsung, Pixel, iPhone JPEG/HEIC, Ultra HDR gain-map
-   JPEGs, motion photos). Spike IR-0: collect 20 real samples from the maintainer's and testers' phones (not
-   committed if they hold personal data; synthetic fixtures are committed) and verify with an independent reader
+   JPEGs, motion photos). Spike IR-0 runs first on committed CC0 sample photos from named sources (Wikimedia Commons
+   camera samples and similar, logged in `ASSETS.yaml`) plus synthetic fixtures; a `needs-vitor` issue (critic CR-02)
+   asks the maintainer for up to 20 real photos from his phones as an optional later set (never committed if they hold
+   personal data), with exact steps. Results are verified with an independent reader
    (`exiftool`, run in IR-0 only; its expected tag tables for the committed fixtures are committed as JSON, so CI
    needs no apt step, SE-79).
 2. **Ultra HDR JPEGs:** dropping MPF and the trailing gain map makes the copy SDR. Acceptable and stated in the
@@ -250,7 +253,7 @@ repo is created when IR-1 starts (ARC-23).
 
 | Id | Item | Done when |
 | --- | --- | --- |
-| IR-0 | Spike: strip/inspect on real samples vs exiftool; HEIC on reference phones; flutter_image_compress metadata behaviour; produce the committed HEIC/WebP fixtures and exiftool tag tables | ADR `0002-metadata-removal.md` with a field table; `tool/fixtures/README.md` + ASSETS.yaml entries |
+| IR-0 | Spike: strip/inspect on committed CC0 samples + synthetic fixtures vs exiftool; `needs-vitor` issue for optional real samples; HEIC decode on the emulator (real phones: protocol row IR-P1); flutter_image_compress metadata behaviour; produce the committed HEIC/WebP fixtures and exiftool tag tables | ADR `0002-metadata-removal.md` with a field table; `tool/fixtures/README.md` + ASSETS.yaml entries |
 | IR-K1 | (= PLATFORM PLT-40) kit `serenity_image`: `MetadataReport` + `stripMetadata(StripPolicy)` for JPEG/PNG/WebP | golden pixel-equality tests; strip results compared with the committed exiftool tag tables |
 | IR-K2 | (= PLATFORM PLT-41; `WorkDir` already in PLT-23) kit: `JobRunner` (core), `estimateSize`/`TargetSizeSearch` (image), ds `OutputPanel` | tests incl. cancel mid-batch; goldens |
 | IR-1 | App from template, `serenity.yaml` (files incoming `image/*`, photos add) | green CI; permission diff |
@@ -260,9 +263,18 @@ repo is created when IR-1 starts (ARC-23).
 | IR-5 | Report screen with app-local `MetadataList` (F6) + info-on default and info-only mode (F7, F8) | F6–F8 AC tests; report and `MetadataList` goldens; output-has-no-metadata integration test (HEIC/WebP on the emulator) |
 | IR-6 | Processing + result + output actions incl. save-to-folder, back to Edit, session restore (F10, F11, F18) | F10/F11/F18 AC tests; cancel test; save fakes; `relaunch()` restore test |
 | IR-7 | Orientation, large images, odd formats (F12, F13) | F12/F13 AC tests; fixtures 1–8, header-only 48/100 MP, 16-bit PNG, CMYK |
-| IR-8 | MVP polish: a11y pass, supporter slot (`isIdle`), native review of pt/es wording, store listing, pseudo-locale screenshots, temp cleanup checks | DELIGHT pass; `test-build` APK |
+| IR-8 | MVP polish: a11y pass, supporter slot (`isIdle`), pt/es wording machine-checked (pt review is protocol row IR-P3), store listing, pseudo-locale screenshots, temp cleanup checks | DELIGHT pass; `test-build` APK |
 | IR-9 | Presets + export/import (F15), keep date (F16), inspect-only (F17) | F15–F17 AC tests; envelope `v1` fixture |
-| IR-10 | 1.0 release PR | checklists, perf (48 MP resize time logged), store answers |
+| IR-10 | 1.0 release PR | checklists, emulator perf (48 MP resize time logged), store answers, `store/review-note.md`, `docs/device-protocol.md` |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| IR-P1 | Real photos, real phones | Resize 5 of your own photos (one HEIC if your phone makes them, one with location on); open each copy's details: no location, no camera info; right size; not rotated | 10 |
+| IR-P2 | Big batch | Pick 30 photos, resize: finishes, phone stays responsive | 5 |
+| IR-P3 | pt wording (optional) | Read the pt screens and store text | 10 |
+| IR-P4 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 
@@ -271,8 +283,8 @@ repo is created when IR-1 starts (ARC-23).
 2. **Don't request Android's new "include location" picker option, even to show the location in the report?**
    Recommended: don't. It would add a consent prompt to show something we then remove; "no location in this
    copy" is accurate.
-3. **Keep the iOS version even though iOS covers part of the job?** Recommended: yes; the report, exact sizes,
-   target size and batch aren't built in, and the shared kit code makes it cheap.
+3. **Keep the iOS version even though iOS covers part of the job?** Answered by PLATFORM §7.12 (critic CR-03): yes,
+   as the 8th iOS submission; the report, exact sizes, target size and batch aren't built in.
 
 Shared questions (supporter prompt, pt/es variants, thin-adapter coverage) are asked once in DECISIONS-round1, not
 here. No new questions from round 1: the file-name fix (SEC-22) and the 24 h session (UX-09) follow from existing

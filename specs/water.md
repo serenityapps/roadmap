@@ -7,6 +7,8 @@ Log a drink in one tap, see progress toward a goal you set, and get gentle remin
 choose, which stop once you've reached the goal. History, a home-screen widget, a "+1 cup" action on the reminder
 and CSV export. No hydration advice, no body-weight formulas. Repo `water`, app id `org.serenityapps.water`.
 Store names: en **Water: Drink Reminder** · pt **Água: Lembrete de beber** · es **Agua: Recordatorio**.
+Stores: Google Play only for now (PLATFORM §7.12: a saturated category on iOS, and Health logs water); iOS code keeps
+compiling, and WTR-13 waits for an iOS decision.
 
 ## 2. Who it's for and the job
 People who forget to drink during the day and want a nudge they control.
@@ -173,10 +175,18 @@ integration test for its own ACs; WTR-10 only reviews wording.**
 | WTR-7 | "+cup" notification action via `BackgroundTask.run` entrypoint | F8 AC (`BackgroundHarness` on emulator); shade tap row in the release protocol |
 | WTR-8 | History screen with `HistoryView` + day editor | F9 AC |
 | WTR-9 | Export/import with value limits | F10 AC |
-| WTR-10 | Wording review en/pt/es, listing (no health claims), store answers, icon | **MVP done** |
-| WTR-11 | Android widget with "+cup" | F11 AC (`BackgroundHarness.fireWidgetAction`); widget tap row in the release protocol |
-| WTR-12 | 1.0 RC: DELIGHT pass, restore test | Release PR ✅ |
-| WTR-13 | iOS widget (after Apple account) | F13 AC |
+| WTR-10 | Wording check en/pt/es (es machine-checked; pt review is protocol row WTR-P2), listing (no health claims), store answers, icon | **MVP done** |
+| WTR-11 | Android widget with "+cup" | F11 AC (`BackgroundHarness.fireWidgetAction`); widget tap is protocol row WTR-P1 |
+| WTR-12 | 1.0 RC: DELIGHT pass, restore test, `docs/device-protocol.md` | Release PR ✅ |
+| WTR-13 | iOS widget (after Apple account, and only if water goes to iOS, PLATFORM §7.12) | F13 AC |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test APK whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| WTR-P1 | Reminders, actions and widget | Turn reminders on for the next hour; tap "+250 ml" in the shade and "+cup" on the widget; reboot: reminders still fire | 10 |
+| WTR-P2 | pt wording (optional) | Read the pt screens and store text | 10 |
+| WTR-P3 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 1. **Default goal 2,000 ml (64 oz in the US), shown as "your goal", never as a recommendation?** Recommended: **yes**.

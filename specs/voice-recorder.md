@@ -16,6 +16,7 @@ transcription service.
 | Launcher name | en "Recorder" · pt "Gravador" · es "Grabadora" |
 | Store title (≤30) | en "Voice Recorder" · pt "Gravador de Voz" · es "Grabadora de Voz" |
 | Short description | en "Record voice notes and meetings. Background, bookmarks, trim. No ads, no tracking." |
+| Stores | Google Play only for now (PLATFORM §7.12, critic CR-03: Voice Memos does this job well on iPhone); iOS code keeps compiling |
 
 ## 2. Who it's for and the job
 
@@ -33,8 +34,8 @@ responsibility), musicians capturing an idea, anyone leaving themselves a voice 
 **Built in:** iPhone has **Voice Memos** (free, no ads, iCloud sync). On Android it depends on the phone: Pixel
 has Google's Recorder, Samsung has Samsung Voice Recorder, and many other phones ship a basic recorder or none.
 
-Honest positioning: on iPhone, Voice Memos already does this job well. We're built mainly for Android users who
-don't have a good recorder, and for people who want the same app on both platforms. Where we're better:
+Honest positioning: on iPhone, Voice Memos already does this job well, so 1.0 ships on Google Play only
+(PLATFORM §7.12). We're built for Android users who don't have a good recorder. Where we're better:
 1. **The same app and file format on every phone**, including Android phones whose maker ships nothing good.
 2. **Crash-safe recording:** audio is written in a format that stays playable if the app is killed or the battery
    dies mid-recording; the next launch recovers it (most recorders write MP4, which is unplayable until the
@@ -52,17 +53,17 @@ which is exactly the trust problem an open-source recorder with no `INTERNET` pe
 
 ## 4. Feature list v1.0
 
-ACs run against `FakeRecorder`/`FakeFilePlayer` (kit `testing.dart`) unless marked *device*, which is a manual
-check logged in `docs/perf.md` per release.
+ACs run against `FakeRecorder`/`FakeFilePlayer` (kit `testing.dart`) unless marked *device*, which is a maintainer
+protocol row (§10) logged in `docs/perf.md`, never a done-when (critic CR-02).
 
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
 | F1 | One-tap record | From cold launch, one tap on Record starts recording (after the permission dialog the first time); the elapsed time starts at 00:00 and the button becomes Stop; a new row appears in the list on stop with a localized date-time name | MVP |
 | F2 | Pause and resume | Pause stops time and level; Resume continues the same file; the stored duration excludes paused time | MVP |
 | F3 | Live level and timer | While recording, `LevelBars` scroll with the amplitude stream (~20 Hz) and the timer updates each second. Screen readers (kit `BigReadout` standard, UX-07): the timer is one focusable node that reads "Recording, 1 minute 5 seconds" on focus; a visible "Announce" button appears while a screen reader is on; state changes (started, paused, stopped, saved) are each announced once, politely; the time is never a live region. No "Announce changes" setting in this app | MVP |
-| F4 | Recording continues with screen off / app in background | *device:* a 30-minute recording with the screen locked on the reference Android phone and iPhone has no gap; Android shows the ongoing "Recording" notification with Pause and Stop actions; the system mic indicator is visible | MVP |
+| F4 | Recording continues with screen off / app in background | *device* (protocol row VR-P1): a 30-minute recording with the screen locked on an Android phone has no gap; Android shows the ongoing "Recording" notification with Pause and Stop actions; the system mic indicator is visible | MVP |
 | F5 | Crash-safe recording and recovery | Killing the process mid-recording (integration test with a fake that leaves a partial ADTS file; *device:* `adb shell am kill`) then relaunching shows "Recovered a recording that was interrupted" and a playable row with the audio up to the last 2 s | MVP |
-| F6 | Recordings list | Rows show name, date, duration, size; newest first; tapping opens the player; with 1,000 fixture rows only the visible rows are built (widget test on the lazy builder, SE-73); 60 fps scrolling is a *device* row in `docs/perf.md` | MVP |
+| F6 | Recordings list | Rows show name, date, duration, size; newest first; tapping opens the player; with 1,000 fixture rows only the visible rows are built (widget test on the lazy builder, SE-73); 60 fps scrolling is protocol row VR-P3 | MVP |
 | F7 | Playback | Play/pause, scrub bar, elapsed/remaining, skip back 10 s / forward 10 s; playback stops at end and resets; only one recording plays at a time; playback is disabled while recording | MVP |
 | F8 | Rename | Inline rename from the row menu or player title; empty name reverts to the date name; name ≤100 chars; file on disk keeps its id-based name (renames never move files) | MVP |
 | F9 | Delete, Undo and Recently deleted | Delete moves the recording to **Recently deleted** and shows a `SerenityToast` with Undo (duration = the platform's recommended accessibility timeout, ≥6 s; stays until acted on while a screen reader is on, DECISIONS-round1 #4); Undo restores it. Recently deleted (a row at the end of the list, "Recently deleted · 3") lists items with days left, Restore and "Delete now" (confirm "Delete permanently?" / "Delete permanently" / "Keep"); files are removed only 30 days after deletion (on `Clock` time, checked at launch) or on Delete now. Multi-select delete confirms "Delete 4 recordings?" / "Delete" / "Keep" and also goes to Recently deleted. Storage estimates count Recently deleted files and say so | MVP |
@@ -205,7 +206,7 @@ lib/
 
 | Package | Publisher | Licence | GMS/ML Kit/Firebase | Network | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `flutter_foreground_task` 11.0.3 (app-direct, already in `platform.yaml`) | pravera.me (verified) | MIT | no | no | Manifest adds `RECEIVE_BOOT_COMPLETED` + `RebootReceiver` + `RestartReceiver` → removed; `WAKE_LOCK`, `POST_NOTIFICATIONS` kept. Supports Android 14 `microphone` type. One maintainer: ADR `0003-microphone-fgs.md` (VR-1) records why the plugin and not native code like steps' `health` service, and the fallback: a ~150-line native `microphone` FGS following steps' service pattern (ARC-54); listed in PLATFORM's risk register (ARC-11) |
+| `flutter_foreground_task` 11.0.3 (app-direct, already in `policy.yaml`) | pravera.me (verified) | MIT | no | no | Manifest adds `RECEIVE_BOOT_COMPLETED` + `RebootReceiver` + `RestartReceiver` → removed; `WAKE_LOCK`, `POST_NOTIFICATIONS` kept. Supports Android 14 `microphone` type. One maintainer: ADR `0003-microphone-fgs.md` (VR-1) records why the plugin and not native code like steps' `health` service, and the fallback: a ~150-line native `microphone` FGS following steps' service pattern (ARC-54); listed in PLATFORM's risk register (ARC-11) |
 | `record` 7.2.0 via `serenity_mic` | cow-level.ovh (verified) | BSD-3 | no | no | AAC-LC **streaming** writes raw AAC with ADTS headers on Android and iOS ("directly readable through a file", README table "Stream"), which is what makes crash-safe recording possible |
 | `flutter_soloud` 5.6.1 via `serenity_audio` | marcobavagnoli.com (verified) | MIT | no | no | README: native decoding for M4A/MP4/AAC in file loading. Memory and pitch-preserving speed **unverified** → VR-0 |
 | `just_audio` 0.10.6 — **only if VR-0 rejects SoLoud for file playback** (app-direct; PLATFORM round 2 pre-agreed the conditional allowlist entry) | ryanheise.com (verified) | Apache-2.0 / MIT | no (media3/ExoPlayer on Android, AVPlayer on iOS) | only if given a URL (we pass files); its plugin manifest declares no permissions (checked 0.10.6) | Released 2026-06-29: inside the 12-month rule until 2027-06-29, so it goes in the risk register with that date if chosen. Streams from disk, seeks, speed with pitch preserved by the platform players. Same author as `audio_session` already in kit |
@@ -217,7 +218,7 @@ lib/
 | `serenity_mic` `Recorder` | `start(path, format, {bool crashSafe = true, RecordQuality q})`: for AAC, records with `record.startStream(aacLc)` and appends the ADTS bytes to `<name>.part.aac` with an fsync every 2 s; `stop()` remuxes ADTS → MP4 (`.m4a`) losslessly; `recover(partPath) → Result<Recording>` does the same for an interrupted file; WAV: `record`'s WAV file mode, header repaired on recover from the file length (pure Dart). Native remux: Android `MediaExtractor` + `MediaMuxer` (~80 lines Kotlin), iOS `AVAssetExportSession` with `AVAssetExportPresetPassthrough` (~50 lines Swift). Also `trim(src, dst, start, end)` on the same native code (time range) and pure Dart for WAV | `record_android` 2.3.0 file mode always writes MP4 through `MediaMuxer` (read in `AacFormat.kt`), which is unplayable if the process dies before `stop()`. Any future app that records (a dictation or interview feature, a tuner "record a take") needs the same guarantee; PLATFORM puts `Recorder` in `serenity_mic` already |
 | `serenity_audio` | `FilePlayer`: `open(path) → Result<Duration>`, `play/pause/seek`, `position` stream, `setSpeed(double)` (pitch preserved), `completed` stream, `dispose`. Kit ships the interface + `SoloudFilePlayer`; if VR-0 picks `just_audio`, that implementation lives in this app (PLATFORM round 2) | One playback interface for any app that plays a user file; keeps the engine choice in kit, not in an app |
 | `serenity_files` | `FreeSpace.bytesAvailable(Directory)` interface + `FakeFreeSpace` (Android `StatFs`, iOS `volumeAvailableCapacityForImportantUsage`, ~30 lines native; replaces the static `Storage.freeBytes`, PLATFORM SE-15) | doc-scanner, image-resizer, pdf-tools need the same pre-check |
-| app `lib/ui/core/` (not kit) | `WaveformView` (peaks `Uint8List`, position, bookmark ticks, optional trim handles from kit `DraggableHandle` + `NudgePad`; semantics: slider with value "12 minutes 31 seconds of 45 minutes"), `RecordButton` (record/stop morph, ≥64 dp, label changes, not colour-only) | One user (ARC-19); goldens ×8 + RTL in the app |
+| app `lib/ui/core/` (not kit) | `WaveformView` (peaks `Uint8List`, position, bookmark ticks, optional trim handles from kit `DraggableHandle` + `NudgePad`; semantics: slider with value "12 minutes 31 seconds of 45 minutes"), `RecordButton` (record/stop morph, ≥64 dp, label changes, not colour-only) | One user (ARC-19); goldens ×4 + RTL in the app |
 
 ### 8.5 Platform-specific code
 
@@ -252,7 +253,8 @@ themselves via Share/Save; metadata JSON export is not offered in v1 (Q3).
 
 ## 9. Risks and unknowns
 
-1. **Crash-safe AAC pipeline (VR-0, spike first):** confirm on the reference phones that (a) `record` AAC stream
+1. **Crash-safe AAC pipeline (VR-0, spike first):** confirm on the Android emulator (and the iOS simulator where
+   it applies), with real phones confirming in protocol row VR-P2, that (a) `record` AAC stream
    + pause/resume works and amplitude still updates in stream mode, (b) a killed recording's `.part.aac` remuxes
    to a playable `.m4a`, (c) remux of a 2-hour file takes <5 s, (d) with "Don't keep activities" on, a recording
    that is backgrounded for 2 minutes keeps growing (SE-71; fallbacks in §8.1). Fallback if (a) fails: WAV-via-PCM
@@ -285,28 +287,39 @@ repo is created when VR-1 starts (ARC-23).
 
 | Id | Item | Done when |
 | --- | --- | --- |
-| VR-0 | Spike on reference phones: AAC stream + ADTS file + kill + remux; activity destruction with "Don't keep activities"; amplitude in stream mode; SoLoud M4A memory and speed vs `just_audio`; iOS session call order | ADR `0002-recording-and-playback.md` with numbers, the chosen player and (if needed) the activity-destruction fallback |
+| VR-0 | Spike on the emulator/simulator (real phones: protocol row VR-P2): AAC stream + ADTS file + kill (`adb shell am kill`) + remux; activity destruction with "Don't keep activities"; amplitude in stream mode; SoLoud M4A memory and speed vs `just_audio`; iOS session call order | ADR `0002-recording-and-playback.md` with numbers, the chosen player and (if needed) the activity-destruction fallback |
 | VR-K1 | (= PLATFORM PLT-37) kit `serenity_mic`: crash-safe `Recorder.start/stop/recover`, native remux, WAV header repair (+ native ADTS writer if VR-0 picks fallback b) | fake tests + fixture partial ADTS file remuxes in the kit emulator job (PLATFORM SE-04) |
-| VR-K2 | (= PLATFORM PLT-38) kit `serenity_audio` `FilePlayer` (per VR-0) + `serenity_files` `FreeSpace` | fakes; emulator test for `FreeSpace`; device check logged |
+| VR-K2 | (= PLATFORM PLT-38) kit `serenity_audio` `FilePlayer` (per VR-0) + `serenity_files` `FreeSpace` | fakes; emulator test for `FreeSpace`; long-file playback on the emulator |
 | VR-1 | App from template, `serenity.yaml` (mic, `foreground_services: [microphone]`, `ios.background_modes: [audio]`, `haptics: true`, removal of the plugin's boot/restart receivers); ADR `0003-microphone-fgs.md` | green CI; release permission diff exactly as §7 (derived + declared) |
 | VR-2 | Domain: models, presets, DefaultTitle, PeakAccumulator, TimeLeftEstimator, RetentionPolicy | 100% domain coverage |
 | VR-3 | DB schema 1 + RecordingsRepository (list, rename, soft delete/restore, purge after 30 days, missing-file grouping) | migration harness fixture; repo tests incl. failures and `FakeClock` purge |
 | VR-4 | `RecordingSession` use case + Recorder screen: record/pause/stop, level, timer, BigReadout announce, permission states, interruption banner (F1–F3, F11) | F1–F3/F11 AC tests; widget tests per state; integration test with FakeRecorder |
-| VR-5 | Background recording service + notification actions (F4) | Dart side tested through the port fake; device check logged |
+| VR-5 | Background recording service + notification actions (F4) | Dart side tested through the port fake; emulator 5 min screen-off recording has no gap (30 min on a phone: protocol row VR-P1) |
 | VR-6 | Recovery on launch (F5) + low-storage guard (F13) | F5/F13 AC tests; integration test with partial file fixture |
-| VR-7 | List + player with scrub/skip (F6, F7) + rename/delete/Undo/Recently deleted/share (F8–F10) + restored rows without files and the backup tip (F22) | F6–F10/F22 AC tests; goldens incl. app-local `RecordButton`; lazy-list widget test (60 fps is a device row) |
-| VR-8 | Quality presets + settings rows (F12, F21 part) + supporter slot (`isIdle`) + MVP polish (a11y pass, native review of pt/es wording, store listing, pseudo-locale screenshots) | F12 AC test; DELIGHT pass; `test-build` APK |
+| VR-7 | List + player with scrub/skip (F6, F7) + rename/delete/Undo/Recently deleted/share (F8–F10) + restored rows without files and the backup tip (F22) | F6–F10/F22 AC tests; goldens incl. app-local `RecordButton`; lazy-list widget test (60 fps is protocol row VR-P3) |
+| VR-8 | Quality presets + settings rows (F12, F21 part) + supporter slot (`isIdle`) + MVP polish (a11y pass, pt/es wording machine-checked, pt review is protocol row VR-P5, store listing, pseudo-locale screenshots) | F12 AC test; DELIGHT pass; `test-build` APK |
 | VR-9 | Bookmarks (F14) | F14 AC tests for add/seek/rename/delete |
-| VR-10 | Waveform overview (F15), app-local `WaveformView` | F15 AC test; goldens ×8 incl. 2× text and RTL |
+| VR-10 | Waveform overview (F15), app-local `WaveformView` | F15 AC test; goldens ×4 + RTL |
 | VR-11 | Trim (F16) on kit trim | F16 AC tests; duration tests on fixtures (AAC, WAV); "Keep original" confirm |
-| VR-12 | Speed (F17), search (F18), save as file / save all to a folder (F19), keep screen on (F20) | F17–F20 AC tests; device check for pitch |
-| VR-13 | 1.0 release PR | DELIGHT/ANTI checklists, perf numbers, store answers, FGS declaration notes for the maintainer |
+| VR-12 | Speed (F17), search (F18), save as file / save all to a folder (F19), keep screen on (F20) | F17–F20 AC tests; pitch at 1.5× is protocol row VR-P4 |
+| VR-13 | 1.0 release PR | DELIGHT/ANTI checklists, emulator perf numbers, store answers, FGS declaration notes for the maintainer, `docs/device-protocol.md` |
+
+### Maintainer protocol (critic CR-02: not done-whens; on the test build whenever you choose)
+
+| Row | What | How | Minutes |
+| --- | --- | --- | --- |
+| VR-P1 | 30 min locked recording (F4) | Record, lock the phone, talk now and then for 30 min: no gap on playback; the notification has Pause and Stop | 30 (passive) |
+| VR-P2 | Crash recovery (F5) | Record 1 min, force-stop the app from Settings: next launch recovers a playable file | 5 |
+| VR-P3 | Smooth list | With 50+ recordings, scroll fast: no stutter | 3 |
+| VR-P4 | Speed (F17) | Play at 1.5× and 0.75×: voice pitch unchanged | 3 |
+| VR-P5 | pt wording (optional) | Read the pt screens and store text | 10 |
+| VR-P6 | Cold start and "Don't keep activities" (D06, D22) | As in units' protocol | 5 |
 
 ## 11. Questions for the maintainer
 
-1. **Position the store listing for Android first ("a recorder for any Android phone") and still ship on iOS?**
-   Recommended: yes. Voice Memos is good on iPhone; our iOS version is for cross-platform users and costs little
-   extra.
+1. ~~Position the store listing for Android first and still ship on iOS?~~ Superseded by PLATFORM Q19 / §7.12
+   (critic CR-03): Google Play only, with "a recorder for any Android phone" positioning; iOS only if you ask after
+   the first iOS approvals.
 2. **Don't ask for notification permission on the first recording; offer it in Settings?** Recommended: yes.
    Two system dialogs back to back on the first tap is a poor first minute, and recording works without the
    notification (Android still lists the running service). The trade-off is no lock-screen Pause/Stop until the
