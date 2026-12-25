@@ -19,6 +19,26 @@ Repos: **wf** = workflows, **ds** = design-system, **core** = app-core,
 | A7 | wf | Lint the workflows themselves (actionlint, zizmor) and Dependabot for actions | CI on the workflows repo green | A1 | A6 | todo |
 | A8 | units | Report to maintainer: test APK link and install steps (on the task) | Message sent at the end of the night | A4 | none | todo |
 
+## A0. Engineering fixes (from ENGINEERING.md gap analysis, Dec 25)
+
+Do these alongside section A, in this order. Details and the P1/P2 fixes are in
+[research/engineering-gaps.md](research/engineering-gaps.md); P1 fixes are folded into the B items they touch.
+
+| Id | Repo | Item | Done when | Depends | If blocked | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| G1 | all | Pin Flutter 3.50.4 in every pubspec (`environment.flutter`), `sdk: ^3.14.0`; shared CI reads the version file | No `channel: stable` left; CI logs show 3.50.4 | A1 | G2 | todo |
+| G2 | core, tpl, units | `SHARED_PINS.md` here; bump app-core then template to serenity_ui v0.2 SHA; pin check in shared CI | units resolves with both packages; mismatched SHA fails CI | A1 | G4 | todo |
+| G5 | all | Adopt `very_good_analysis` per ENGINEERING.md §2 and fix findings | `flutter analyze` zero issues in all four repos | A6 | G4 | todo |
+| G6 | core | `Result`, `Command0/1`, `ViewModelHost`, `AppScope`, `installErrorHandlers`, `Log` in serenity_core 0.2.0; credit flutter/samples in NOTICE | Exported, 100% coverage, CHANGELOG entry | none | G4 | todo |
+| G4 | core | Fix dropped `_flush()` future in `usage_tracker.dart`; test quick pause/resume | Test proves no usage lost | none | G7 | todo |
+| G7 | units | `ConverterViewModel` + `UnitCatalogRepository`, folders per §3, `testing/fakes/` | Screen has no parse/convert/format calls; VM and repo 100% | G6 | B8 | todo |
+| G8 | units | Replace `intl: any` with a caret constraint; policy rejects `any` | No `any` in any pubspec | none | G7 | todo |
+| G10 | wf | Coverage gates per §12 in the shared CI | Removing a test turns CI red | A1 | G11 | todo |
+| G11 | wf | `tool/policy_check` per §13.4, with fixture tests | All four repos green under it | A1 | G19 | todo |
+| G19 | wf | Licence check in the shared CI | A GPL package turns CI red | A1 | B5 | todo |
+
+B5 and B6 wait for G7. B1 is built on `SharedPreferencesWithCache` with setters returning `Result` (gap G29).
+
 ## B. Units 1.0, store-ready
 
 | Id | Repo | Item | Done when | Depends | If blocked | Status |
@@ -27,8 +47,8 @@ Repos: **wf** = workflows, **ds** = design-system, **core** = app-core,
 | B2 | core | Settings building blocks: Support, Rate, About, Licenses, Privacy rows; shared strings in en/pt/es | Widget + a11y tests pass | B1 | B5 | todo |
 | B3 | core | `SupporterPurchase` interface + `in_app_purchase` implementation (non-consumable, restore) with a fake for tests | Tests with the fake pass; real store untested until accounts exist | B1 | B4 | todo |
 | B4 | core | Show `SupportNotice` as an accessible modal (barrier, focus trap, back closes as "no thanks") | Widget + a11y tests pass | none | B5 | todo |
-| B5 | units | Unit search by name or symbol, localized, accent-insensitive | Tests pass in en/pt/es | none | B6 | todo |
-| B6 | units | Favorites and recent conversions on the home screen, saved on device | Survive restart in tests | B1 | B5 | todo |
+| B5 | units | Unit search by name or symbol, localized, accent-insensitive | Tests pass in en/pt/es | G7 | B6 | todo |
+| B6 | units | Favorites and recent conversions on the home screen, saved on device (persist unit ids) | Survive restart in tests | B1, G7 | B5 | todo |
 | B7 | units | Settings screen and support notice wired in (10 minutes, once) | Integration test covers the notice | B2, B4 | B8 | todo |
 | B8 | units | Localized app name (Android label, iOS display name) | Shows "Unidades" on a pt device build | none | B9 | todo |
 | B9 | units | App icon (adaptive Android, iOS set), made from a vector in the repo | Icons in both builds | none | B10 | todo |
@@ -44,6 +64,12 @@ Repos: **wf** = workflows, **ds** = design-system, **core** = app-core,
 Design-system pieces pulled in when an item needs them: search field (B5),
 icon set from an open-licensed icon font plus icon button (B7, C3), dialog (B4),
 segmented control (C5).
+
+## Apps 2 to 20: waiting for the maintainer's picks
+
+**Do not start any item below.** On Dec 25 the maintainer asked to choose apps 2 to 20 himself from a list of
+52 researched ideas ([research/IDEAS-RESEARCH.md](research/IDEAS-RESEARCH.md)). Sections C to H are the old
+placeholders and will be replaced once he picks. Until then nights do only A, A0 and B.
 
 ## C. App 2: compass and bubble level (repo `compass`)
 

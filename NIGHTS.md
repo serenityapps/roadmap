@@ -7,7 +7,7 @@ up again.
 
 ## Start of every run
 1. Make sure Flutter stable is installed (verify the SDK archive's SHA-256 against Google's release list) and analytics are off.
-2. Read this file, `BACKLOG.md` and `DECISIONS.md` on `main`.
+2. Read this file, `BACKLOG.md`, `DECISIONS.md`, `ENGINEERING.md`, `DELIGHT.md` and `ANTI-FEATURES.md` on `main`.
 3. Check open PRs in every serenityapps repo. Finish those first: fix red CI, solve merge conflicts, merge when green.
 
 ## The loop (repeat until 06:30)
@@ -29,6 +29,9 @@ Pick the sensible option that is easy to undo, write one line in `DECISIONS.md`
 - Still blocked, or it needs the maintainer: set the item to `blocked`, write why in `BACKLOG.md`, open an issue labeled `needs-vitor` in `roadmap` with the link and steps for him, and take the item named in its **If blocked** column.
 
 ## Rules that always hold
+- Every PR follows [ENGINEERING.md](ENGINEERING.md) and answers its §18 checklist before merging. Every release passes [DELIGHT.md](DELIGHT.md). Nothing breaks [ANTI-FEATURES.md](ANTI-FEATURES.md).
+- No app after units starts until the maintainer has picked apps 2 to 20 (Dec 25). Sections C to H in the backlog are placeholders.
+- The supporter prompt keeps the maintainer's spec (10 minutes, once, three choices) until he decides on the fixes proposed in ANTI-FEATURES.md. Build its logic so wording, trigger and form can change without rework.
 - One app at a time. The next app starts when the current one is **store-ready** (everything done except the store steps that need the maintainer's accounts).
 - No data collection, ads, analytics or crash SDKs. Only the permissions a feature strictly needs.
 - Every user-facing string translated (en, pt, es at least); every control accessible.
