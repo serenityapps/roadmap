@@ -190,7 +190,7 @@ CREATE TABLE setlist_items (
 CREATE INDEX setlist_items_order ON setlist_items(setlist_id, position);
 ```
 Repository test: reorder 1↔3 in one transaction, read back in order. Preferences are `PrefKey<T>`s (`<app>.v1.<name>`,
-DECISIONS-round1 #12): `metronome.v1.current` (live settings), `metronome.v1.trainer`, `metronome.v1.active_setlist`
+DECISIONS-round1 #12): `metronome.v1.current` (live settings), `metronome.v1.trainer`, `metronome.v1.activeSetlist`
 (id + position), `metronome.v1.prefs`. Schema v1 fixture at 1.0.
 
 **Value ranges** (UI, repository and import `EnvelopeMigrator`, checked before the preview; SEC-07): bpm 20–400;

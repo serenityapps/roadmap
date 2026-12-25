@@ -198,8 +198,8 @@ lib/
 | `serenity_mic` | `Recorder` with the crash-safe additions in §8.4, amplitude stream, `MicInterruption` stream |
 | `serenity_audio` | `FilePlayer` (§8.4) for playback, created through the injected `AudioEngineFactory` (DECISIONS-round1 #7); `AudioInterruption` (headphones unplugged); the iOS audio-session owner (PLATFORM SE-10) applies `record` during recording and `playback` in the player; recording and playback never overlap (F7) |
 | `serenity_db` | recordings + bookmarks tables through the injected `DatabaseOpener`, migrations harness |
-| `serenity_files` | `FileSaver` (one file) and `FileSaver.saveAllTo` (multi-select, folder picker; requested of PLATFORM with image-resizer UX-43), `FreeSpace.bytesAvailable` (injected, PLATFORM SE-15), `WorkDir` (trim temp files) |
-| `serenity_ui` | W1 set, `BigReadout`, `LevelBars` (W4), `TransportControls` (W5), `DraggableHandle` + `NudgePad` + `ProgressPanel` (W7), `EmptyState`, `ErrorState`, `SerenityToast`, `InlineTip`, `PermissionCard`, `SerenitySearchField`. `WaveformView` and `RecordButton` have one user, so they live in this app's `lib/ui/core/` built from those primitives (ARC-19; they move to kit if a second app needs them) |
+| `serenity_files` | `FileSaver` (one file) and `FileSaver.saveAllTo` (multi-select, folder picker; requested of PLATFORM with image-resizer UX-43), `FreeSpace.bytesAvailable` (injected, PLATFORM SE-15); core `WorkDir` (trim temp files; PLATFORM round 3b) |
+| `serenity_ui` | W1 set, `BigReadout`, `LevelBars` (W4), `TransportControls` (W5), `DraggableHandle` + `ProgressPanel` (W7), `NudgePad` (W3), `RecentlyDeletedList` + `MissingMediaGroup` (W7, PLT-39b), `EmptyState`, `ErrorState`, `SerenityToast`, `InlineTip`, `PermissionCard`, `SerenitySearchField`. `WaveformView` and `RecordButton` have one user, so they live in this app's `lib/ui/core/` built from those primitives (ARC-19; they move to kit if a second app needs them) |
 
 ### 8.3 Third-party packages
 
@@ -225,8 +225,8 @@ lib/
   (`foregroundServiceTypes: [microphone]`, notification channel "Recording", low importance, ongoing, actions);
   managed manifest entries from `serenity.yaml` (`android.foreground_services: [microphone]`).
 - iOS: `UIBackgroundModes: [audio]` from `serenity.yaml`; the audio session has one owner in kit (PLATFORM SE-10,
-  requested): a record policy during recording (`record` told to leave the session alone), `.playback` for the
-  player. Until PLATFORM settles the owner, VR-0 records which call order works and the ADR pins it.
+  requested): `AudioSessionPolicy.record` during recording (`record` told to leave the session alone; PLATFORM round 3b),
+  `.playback` for the player. VR-0 confirms the call order on a device and the ADR pins it.
 - Kit native code listed in §8.4 (remux, free space).
 
 ### 8.6 Data model and migrations
@@ -276,7 +276,7 @@ themselves via Share/Save; metadata JSON export is not offered in v1 (Q3).
 
 ## 10. Plan items
 
-Prerequisites: PLT-21 (permissions), PLT-28 (mic), PLT-30 (audio), PLT-33 (db), PLT-39 (ds W7: `DraggableHandle`, `NudgePad`, `ProgressPanel`), PLT-23/PLT-26 (files), plus VR-K1 = PLT-37
+Prerequisites: PLT-21 (permissions), PLT-28 (mic), PLT-30 (audio), PLT-33 (db), PLT-39 (ds W7: `DraggableHandle`, `ProgressPanel`), PLT-22c (`NudgePad`, moved to W3 in PLATFORM round 3b), PLT-39b (`RecentlyDeletedList`, `MissingMediaGroup`), PLT-23/PLT-26 (files), plus VR-K1 = PLT-37
 and VR-K2 = PLT-38 (PLATFORM round 2 ids; PLT-38 ships `FreeSpace` instead of `Storage.freeBytes`).
 
 Rules for every item (SE-72, X1): each item adds its strings in en, pt (Brazilian) and es (neutral Latin American)

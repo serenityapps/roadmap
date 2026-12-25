@@ -225,7 +225,7 @@ exists), size budget first measure + 10% (zxing native lib dominates).
 6. **Store:** none specific (no money movement, no finance category claims).
 
 ## 10. Plan items
-Kit prerequisites: PLT-33 (db), PLT-21/PLT-22/PLT-23/PLT-24 (permissions, camera, files, camera frames), PLT-48 (W9: `QuickAddChips` only, see §8.2), PLT-29
+Kit prerequisites: PLT-33 (db), PLT-39b (`RecentlyDeletedList`, PLATFORM round 3b), PLT-21/PLT-22/PLT-23/PLT-24 (permissions, camera, files, camera frames), PLT-48 (W9: `QuickAddChips` only, see §8.2), PLT-29
 (CsvWriter), PLT-27 (`serenity_barcode`, accepted in PLATFORM round 2; lands before qr; incl. the alphanumeric-mode test).
 **Every item adds its strings in en, pt (Brazilian) and es (neutral Latin American) in the same PR and writes the
 integration test for its own ACs; BSP-14 only reviews wording. Property and fuzz tests use fixed seeds.**

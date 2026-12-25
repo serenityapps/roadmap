@@ -308,8 +308,8 @@ CREATE TABLE workouts (
 ```
 `spec_json` carries its own `v` so the structure can evolve without table migrations; the `MigrationHarness`
 fixture for schema 1 is committed with the first release. Preferences are `PrefKey<T>`s (DECISIONS-round1 #12,
-`<app>.v1.<name>`): `intervaltimer.v1.cue_settings`, `intervaltimer.v1.last_form.<kind>`,
-`intervaltimer.v1.last_workout_id` (backed up) and `intervaltimer.v1.run_snapshot` in `PrefStore.session`
+`<app>.v1.<name>`): `intervaltimer.v1.cueSettings`, `intervaltimer.v1.lastForms` (JSON map by workout kind),
+`intervaltimer.v1.lastWorkoutId` (backed up) and `intervaltimer.v1.runSnapshot` in `PrefStore.session`
 (PLATFORM `KeyValueStore.session()`, SEC-12: backup-excluded, cleared at cold start when older than 1 hour; a run
 killed more than an hour ago opens on Home). The snapshot is `{"v":1,"clock":<ClockSnapshot v-tagged JSON>,
 "workoutId":…,"amrapRounds":…}`; its v1 fixture joins the `MigrationHarness` fixtures (ARC-05, DECISIONS-round1 #13).

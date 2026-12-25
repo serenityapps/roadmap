@@ -132,7 +132,7 @@ saving uses the system save dialog (`FileSaver`); images use the photo picker.
   source with SHA-256 checks (`pdfium_archive_integrity.dart`); the app never downloads anything. The `http`
   package is in the dependency graph through pdfrx_engine and pdfium_dart's build hook; how that's contained is
   §8.7.
-- Working copies of opened PDFs live in a `WorkDir` session (cache, never backed up) under generated names
+- Working copies of opened PDFs live in a core `WorkDir` session (`work/`, never backed up) under generated names
   (PLATFORM SEC-05: `content:` URIs only, sniffed type, size cap 500 MB). The session manifest (sources, page
   order, rotations, undo-stack top, outputs; JSON with `"v"`) lives in the same folder, not in prefs, so it never
   reaches a cloud backup (SEC-26). Deleted on Save-and-leave, Discard, or 24 h after the last change (UX-09).
@@ -189,19 +189,19 @@ lib/
 | Package | What it uses |
 | --- | --- |
 | `serenity_core` | Shell, settings, supporter (`isIdle` rule in §5), Commands, `PrefKey<T>`, `ShareService.shareFiles`, `JobRunner` (PLT-41), `UndoableList<T>` (PLT-50), `DocumentPicker` (PLT-9), `Clock` |
-| `serenity_files` | `IncomingShare` (`application/pdf`, `image/*`), `PhotoPicker`, `FileSaver.saveAs` + `saveAllTo`, `WorkDir` sessions with manifest, `FreeSpace` |
+| `serenity_files` | `IncomingShare` (`application/pdf`, `image/*`), `PhotoPicker`, `FileSaver.saveAs` + `saveAllTo`, `FreeSpace`; core `WorkDir` sessions with manifest (PLATFORM round 3b) |
 | `serenity_pdf` | `imagesToPdf(jpegs, PageLayout, File out)`, `PageLayout`, `PageSizeDefaults` (pure-Dart writer on `pdf`, DECISIONS-round1 #8). The PDFium engine is **not** in kit; it's `PdfiumEngine` in this app (§8.1) |
 | `serenity_image` | images → JPEG conversion and metadata strip before embedding (`resize`, `stripMetadata`) |
 | `serenity_ui` | W1 set, `ThumbnailGrid` (reorderable, move buttons), `ProgressPanel`, `OutputPanel`, `SegmentedControl`, `Stepper`, `EmptyState`, `ErrorState`, `SerenityDialog`, `SerenityToast`, `InlineTip`, `DraggableHandle`, `NudgePad` |
 
 `SignaturePad` stays in this app (one user, PLATFORM §5 says so). The placement overlay with handles + nudge
-buttons is built from kit `DraggableHandle` and `NudgePad` (W7 primitives with three users: pdf-tools, doc-scanner's
+buttons is built from kit `DraggableHandle` and `NudgePad` (W7 and W3 primitives with several users: pdf-tools, doc-scanner's
 app-local `QuadEditor`, voice-recorder's trim), ARC-19.
 
 ### 8.3 Third-party packages
 
 App-direct (DECISIONS-round1 #8; `platform.yaml` `app_direct_dependencies: {pdfrx_engine: [pdf-tools],
-pdfium_flutter: [pdf-tools]}`, versions still pinned in the kit lock through `serenity_versions`):
+pdfium_flutter: [pdf-tools], pdfium_dart: [pdf-tools]}`, versions still pinned in the kit lock through `serenity_versions`):
 
 | Package | Publisher | Licence | GMS/ML Kit/Firebase | Network | Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -219,9 +219,9 @@ PDF-9; entries in `assets/ASSETS.yaml` with sha256, licence, author and source, 
 | `serenity_pdf` (pure Dart on `pdf`, DECISIONS-round1 #8) | `imagesToPdf(List<EncodedImage> jpegs, PageLayout, File out)` embedding JPEG bytes as-is (no re-encode **(verify in PLT-49)**); `PageLayout` (A4/Letter/fit, margins, orientation auto); `PageSizeDefaults.forRegion(countryCode)` (US, CA, MX, PH… → Letter; else A4) | doc-scanner (export, reorder rebuilds from page JPEGs), meds (report) |
 | `serenity_core` | `DocumentPicker.pick(mimes, {multiple})` (wraps `file_selector`; PLT-9) | core import uses it; pdf-tools needs mime filters and multiple |
 | `serenity_files` | iOS document types "Open in" handling without an App Group (CFBundleDocumentTypes + `application(_:open:)` forwarding to `IncomingShare`) | image-resizer, doc-scanner, qr get iOS intake before the share extension exists (smaller ask than PLATFORM Q4) |
-| `serenity_files` | `WorkDir` sessions with manifest + 24 h expiry; `FileSaver.saveAllTo` (requested in image-resizer §8.4) | image-resizer, doc-scanner, voice-recorder |
+| `serenity_files` + core | core `WorkDir` sessions with manifest + 24 h expiry (round 3b); `FileSaver.saveAllTo` (requested in image-resizer §8.4) | image-resizer, doc-scanner, voice-recorder |
 | `serenity_core` | `UndoableList<T>` (apply/undo/redo of move/insert/remove/replace, bounded stack, change stream) | doc-scanner pages, habits/meds reordering |
-| `serenity_ui` | `DraggableHandle`, `NudgePad` (PLT-39) | doc-scanner, voice-recorder |
+| `serenity_ui` | `DraggableHandle` (PLT-39), `NudgePad` (PLT-22c, round 3b) | doc-scanner, voice-recorder |
 
 **App code that was kit in round 1** (moves here under DECISIONS-round1 #8; same interface, now
 `lib/domain/engine/pdf_engine.dart` + `lib/data/services/pdfium_engine.dart`):
@@ -265,9 +265,10 @@ ANTI 19 says CI fails on HTTP client dependencies. `http` reaches this app two w
 | C. Wait for upstream to make `http` optional | not in our control | Pursued in parallel: one upstream issue/PR proposing `openUri` in a separate library so `http` becomes optional; if merged, drop the exception |
 
 What A means, concretely:
-1. **`platform.yaml`** gains `network_exceptions:` with one entry: `package: http`, `via: [pdfrx_engine,
-   pdfium_dart]`, `apps: [pdf-tools]`, `banned_entry_points: [PdfDocument.openUri, pdfDocumentFromUri,
-   Pdfrx.createHttpClient]`, `reason`, `review_by` (12 months, or the next pdfrx_engine minor). `serenity_tool check`
+1. **`platform.yaml`** gains a `network_dependency_exceptions:` entry (PLATFORM §3.1 schema, round 3b): `package: http`, `via: [pdfrx_engine,
+   pdfium_dart]`, `apps: [pdf-tools]`, `importers` (the three known files), `reason`, `adr`, `review_by` (12 months, or the
+   next pdfrx_engine minor); `PdfDocument.openUri`, `pdfDocumentFromUri` and `Pdfrx.createHttpClient` sit in the
+   global `banned_entry_points` list. `serenity_tool check`
    fails if `http` appears in the lock through any other package, or in any other app's resolved graph. Editing the
    entry is a code-owner path (DECISIONS-round1 #11).
 2. **Static checks (policy, every PR):** no file in `lib/` imports `package:http` or `dart:io` `HttpClient`/
@@ -307,9 +308,9 @@ What A means, concretely:
 
 ## 10. Plan items
 
-Prerequisites: PLT-23/PLT-26 (files), PLT-38 (`FreeSpace`), PLT-39 (`DraggableHandle`/`NudgePad`), PLT-40/PLT-41 (image, `JobRunner`,
+Prerequisites: PLT-23/PLT-26 (files), PLT-38 (`FreeSpace`), PLT-39 (`DraggableHandle`), PLT-22c (`NudgePad`, round 3b), PLT-40/PLT-41 (image, `JobRunner`,
 `OutputPanel`, `ThumbnailGrid`), PLT-49 reshaped (kit `serenity_pdf` writer on `pdf`: `imagesToPdf`, `PageLayout`, `PageSizeDefaults`),
-PLT-50 (`UndoableList`, iOS open-in), `WorkDir` sessions + `FileSaver.saveAllTo`, and the `network_exceptions` check in `serenity_tool`
+PLT-50 (`UndoableList`, iOS open-in), `WorkDir` sessions + `FileSaver.saveAllTo`, and the `network_dependency_exceptions` check in `serenity_tool` (PLT-49c)
 (all requested of PLATFORM). PLT-51 and the PDFium parts of PLT-49 move into this app as PDF-E0…E2.
 
 Rules for every item (SE-81, X1): each item adds its strings in en, pt (Brazilian) and es (neutral Latin American)
@@ -318,9 +319,9 @@ repo is created when PDF-1 starts (ARC-23).
 
 | Id | Item | Done when |
 | --- | --- | --- |
-| PDF-K2 | (= PLATFORM PLT-50) kit: `UndoableList` (core), iOS open-in (files); `DocumentPicker` is in core since PLT-9, `DraggableHandle`/`NudgePad` in ui since PLT-39 | tests, goldens |
+| PDF-K2 | (= PLATFORM PLT-50) kit: `UndoableList` (core), iOS open-in (files); `DocumentPicker` is in core since PLT-9, `DraggableHandle` in ui since PLT-39, `NudgePad` since PLT-22c | tests, goldens |
 | PDF-E0 | Spike (was PLT-49's signature spike): vector stroke stamping through `pdfium_dart`; 150 MB `saveTo` peak memory on the reference phone; whether PDFium loads under host `flutter test` on ubuntu (pinned, cached, no runtime download) | ADR `0002-pdf-engine.md` with numbers; decides host vs emulator for real-engine tests |
-| PDF-1 | App from template, `serenity.yaml` (incoming pdf/images, open-with pdf, `haptics: false`), `platform.yaml` `network_exceptions` + `app_direct_dependencies` entries (code-owner review), fixtures folder + `tool/fixtures/README.md` + ASSETS.yaml | green CI incl. the §8.7 checks; a scratch commit importing `package:http` turns CI red |
+| PDF-1 | App from template, `serenity.yaml` (incoming pdf/images, open-with pdf, `haptics: false`), `platform.yaml` `network_dependency_exceptions` + `app_direct_dependencies` entries (code-owner review), fixtures folder + `tool/fixtures/README.md` + ASSETS.yaml | green CI incl. the §8.7 checks; a scratch commit importing `package:http` turns CI red |
 | PDF-E1 | `PdfEngine` interface + `PdfiumEngine`: open (500 MB cap, password), render, flags, info, `pageText`, `composeToFile` via `saveTo` (+ own file writer if PDF-E0 says so); `pdfium_port.dart`; `FakePdfEngine` | round-trip tests on fixtures (order, rotation, 300 pages); `pageText` fixture test; port covered by the emulator test |
 | PDF-2 | Domain: Workspace editor, RangeSpec parser, SplitPlan, naming | 100% |
 | PDF-3 | Open + intake + password sheet + session restore (F1, F2, F13, F10 restore part) | F1/F2/F13 AC tests; integration test with encrypted and broken fixtures; `relaunch()` restore test |

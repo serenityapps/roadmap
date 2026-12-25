@@ -132,7 +132,7 @@ network).
   shared from a gallery app keep whatever that app sends. So the report is about the copy we received, and the
   guarantee is about the file we produce. We don't request the new picker location opt-in: we'd only use it to
   *show* the location, and showing "no location in this copy" is true and enough (Q2).
-- Working files: picked and shared files are copied into a `WorkDir` session in cache under generated names
+- Working files: picked and shared files are copied into a core `WorkDir` session (`work/`, never backed up) under generated names
   (PLATFORM SEC-05: `content:` URIs only, type sniffed from bytes, display name used only as a label, size cap
   100 MB per image from `serenity.yaml files.incoming`); outputs go to the same session; a small session manifest
   (JSON with `"v"`, DECISIONS-round1 #13) records inputs, spec and outputs. Everything is deleted on Start over, a new
@@ -177,9 +177,9 @@ lib/
 | Package | What it uses |
 | --- | --- |
 | `serenity_core` | Shell, settings, supporter (`isIdle` rule in §5), Commands, `PrefKey<T>`, `ShareService.shareFiles`, `JobRunner` (PLT-41), export envelope for presets, `Clock` |
-| `serenity_files` | `PhotoPicker`, `IncomingShare`, `GallerySaver`, `FileSaver.saveAs` + `saveAllTo` (folder, UX-43, requested of PLATFORM), `WorkDir` sessions with manifest (UX-09, requested of PLATFORM), `FreeSpace` (pre-check for big batches) |
+| `serenity_files` | `PhotoPicker`, `IncomingShare`, `GallerySaver`, `FileSaver.saveAs` + `saveAllTo` (folder, UX-43), `FreeSpace` (pre-check for big batches); `WorkDir` sessions with manifest are core since PLATFORM round 3b |
 | `serenity_image` | `inspect` → **`MetadataReport`**, `resize`, `stripMetadata(StripPolicy)`, `estimateSize` (additions in §8.4) |
-| `serenity_ui` | W1 set, `ThumbnailGrid` (strip mode; this app is its first user, so it must land with PLT-40, not PLT-49: requested of PLATFORM), `BeforeAfterCompare`, `MetadataList`, `ProgressPanel`, `OutputPanel` (PLT-41), `SegmentedControl`, `SerenityChip`, `EmptyState`, `ErrorState`, `InlineTip` |
+| `serenity_ui` | W1 set, `ThumbnailGrid` (strip mode; this app is its first user, so it lands in PLT-40b: accepted in PLATFORM round 3b), `ProgressPanel`, `OutputPanel` (PLT-41), `SegmentedControl`, `SerenityChip`, `EmptyState`, `ErrorState`, `InlineTip` |
 
 ### 8.3 Third-party packages
 
@@ -200,7 +200,7 @@ All through kit packages; no app-direct dependency.
 | `serenity_image` | `stripMetadata(file, StripPolicy{keepOrientationTag, keepIcc, keepDateTaken})`: JPEG keeps SOI…EOI image segments, APP0 JFIF, APP2 ICC_PROFILE, APP14 Adobe; drops APP1 Exif/XMP, APP13, COM, other APPn, MPF secondary images and everything after EOI; writes a minimal APP1 with only Orientation when ≠1. PNG keeps critical + colour chunks (IHDR, PLTE, IDAT, IEND, tRNS, gAMA, cHRM, sRGB, iCCP, sBIT, pHYs), drops tEXt/zTXt/iTXt/eXIf/tIME. WebP drops EXIF/XMP chunks and fixes VP8X flags and RIFF size. HEIC → re-encode to JPEG. Lossless for JPEG/PNG/WebP (golden test: decoded pixels equal) | doc-scanner, pdf-tools |
 | `serenity_image` | `estimateSize(file, spec, sample: 512)` and `resize(..., targetBytes)` using kit's `TargetSizeSearch` (quality binary search 92→40, then scale ×0.85, ≤8 encodes; the app has no copy, ARC-55) | doc-scanner |
 | `serenity_core` | `JobRunner<I, O>`: runs a list of items through an async step with progress stream, cancellation token, per-item `Result`, concurrency 1–2, keeps the screen awake while running | pdf-tools, doc-scanner, voice-recorder (trim/remux) |
-| `serenity_files` | `WorkDir` sessions: per-session temp folder in cache with a small JSON manifest; `pendingSessions()` on cold start, `discard`, expiry 24 h after the last change instead of `cleanAllOnLaunch` (UX-09; requested of PLATFORM) | pdf-tools, doc-scanner, qr |
+| `serenity_core` (was `serenity_files`; PLATFORM round 3b) | `WorkDir` sessions: per-session folder in `work/` with a small JSON manifest; `pendingSessions()` on cold start, `WorkSession.discard()`, expiry 24 h after the last change, `cleanOnLaunch()` (UX-09; accepted) | pdf-tools, doc-scanner, qr, voice-recorder, meds |
 | `serenity_files` | `FileSaver.saveAllTo(List<ShareFile>)`: one folder picker (Android `ACTION_OPEN_DOCUMENT_TREE`, iOS `UIDocumentPickerViewController(forOpeningContentTypes: [.folder])`), writes all files with progress and clash-safe names (UX-43; requested of PLATFORM) | voice-recorder, pdf-tools (split), doc-scanner (JPEG export) |
 | `serenity_ui` | `OutputPanel`: before/after size line, file list, primary Share, secondary Save menu (Save to Photos when images, Save as file(s)), states for saving/saved/failed | pdf-tools, doc-scanner, qr (generated code) |
 
@@ -239,7 +239,9 @@ manifest is not a pref and is never backed up.
 ## 10. Plan items
 
 Prerequisites: PLT-23/PLT-26 (files incl. `WorkDir`, `GallerySaver`, `FileSaver`), PLT-38 (`FreeSpace`), plus IR-K1 = PLT-40
-(image + `BeforeAfterCompare`, `MetadataList`, `ThumbnailGrid`) and IR-K2 = PLT-41 (PLATFORM round 2 ids). `WorkDir` sessions with manifest and
+(40a image, 40b `ThumbnailGrid`) and IR-K2 = PLT-41 (PLATFORM round 2 ids, round 3b split). `BeforeAfterCompare` and
+`MetadataList` are app-local in `lib/ui/core/` (this app is their only named user; PLATFORM round 3b, ARC-19 rule),
+built in IR-4 and IR-5. `WorkDir` sessions with manifest and
 `FileSaver.saveAllTo` must land before IR-6 (requested of PLATFORM).
 
 Rules for every item (SE-77, X1): each item adds its strings in en, pt (Brazilian) and es (neutral Latin American)
@@ -254,8 +256,8 @@ repo is created when IR-1 starts (ARC-23).
 | IR-1 | App from template, `serenity.yaml` (files incoming `image/*`, photos add) | green CI; permission diff |
 | IR-2 | Domain: SizePlanner, modes, privacy-safe naming (F14) | 100%; F14 AC table test |
 | IR-3 | Home + pick + share intake (F1, F2) | F1/F2 AC tests; integration test with fake share of 3 images incl. one PDF skipped |
-| IR-4 | Edit screen: modes, quality, More options row, format chips, estimate, preview with 100% button (F3–F5, F9) | F3–F5/F9 AC tests; estimate debounce test with FakeClock |
-| IR-5 | Report screen (F6) + info-on default and info-only mode (F7, F8) | F6–F8 AC tests; report goldens; output-has-no-metadata integration test (HEIC/WebP on the emulator) |
+| IR-4 | Edit screen: modes, quality, More options row, format chips, estimate, preview with 100% button and app-local `BeforeAfterCompare` (F3–F5, F9) | F3–F5/F9 AC tests; estimate debounce test with FakeClock |
+| IR-5 | Report screen with app-local `MetadataList` (F6) + info-on default and info-only mode (F7, F8) | F6–F8 AC tests; report and `MetadataList` goldens; output-has-no-metadata integration test (HEIC/WebP on the emulator) |
 | IR-6 | Processing + result + output actions incl. save-to-folder, back to Edit, session restore (F10, F11, F18) | F10/F11/F18 AC tests; cancel test; save fakes; `relaunch()` restore test |
 | IR-7 | Orientation, large images, odd formats (F12, F13) | F12/F13 AC tests; fixtures 1–8, header-only 48/100 MP, 16-bit PNG, CMYK |
 | IR-8 | MVP polish: a11y pass, supporter slot (`isIdle`), native review of pt/es wording, store listing, pseudo-locale screenshots, temp cleanup checks | DELIGHT pass; `test-build` APK |

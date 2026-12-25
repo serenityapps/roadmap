@@ -99,7 +99,7 @@ next/previous to cycle mixes, Wear OS/Watch, Chromecast/AirPlay controls beyond 
 | **Timer** (`SerenitySheet`) | Presets as wrapping `SerenityChip`s (7 options; nothing scrolls sideways); custom `DurationPicker`; fade length row (its only home); "+15 min" when running; `TimerReadout` | Timer running; fade in progress ("Fading out", "+15 min" cancels the fade) |
 | **Mixes** | `ReorderList` of mixes with layer summary ("Rain, Thunder, Brown noise"); tap to load; menu Rename / Delete | Empty: `EmptyState` "Save a mix to find it here" |
 | **Settings** | 2 app rows: **Play with other apps' audio**, **Back up mixes** (sheet: Export / Import). Core adds Appearance, Support and rate, Help and about (no Haptics row: `haptics: false`), DECISIONS-round1 #1 | — |
-| **Sound credits** (entry inside core "Help and about") | Per sound: name, author, licence (CC0 1.0 / CC-BY 4.0), source; generated sounds marked "Made by this app"; built from `assets/ASSETS.yaml` data | — |
+| **Sound credits** (section of core "Help and about" → Open-source licences; PLATFORM round 3b, no app screen) | Per sound: name, author, licence (CC0 1.0 / CC-BY 4.0), source; generated sounds marked "Made by this app"; from `assets/third_party_assets.json`, which sync generates from `assets/ASSETS.yaml` | — |
 
 Top-level destinations: Sounds · Mixes (2, `SerenityNavigationBar`); Settings is the app-bar gear on both (UX-03).
 Dark theme follows the system (D41); all goldens in both.
@@ -136,7 +136,7 @@ lib/
   data/repositories/ mix_repository.dart (PrefKey JSON, ≤30 items: capped, so not a growing collection;
                      ADR 0002 records this), settings_repository.dart (PrefKey)
   ui/core/          mixer_tile.dart        single-app composite from serenity_ui primitives (ARC-19)
-  ui/sounds/ ui/timer/ ui/mixes/ ui/settings/ ui/credits/
+  ui/sounds/ ui/timer/ ui/mixes/ ui/settings/
 ```
 - **Playback:** each active layer is one looping voice (`play(sound, loop: true, loopFrames: (start, end), fadeIn)`),
   marked protected so it is never stolen. Volume changes use the engine's fades (150 ms). The background session is
@@ -261,8 +261,8 @@ tests for its own ACs (DECISIONS-round1 #6); WNZ-13 only reviews wording and tak
 | WNZ-8 | MVP recorded sounds processed and logged (needs WNZ-2 answer) (F2 MVP) | `serenity_tool check` green; `docs/sounds.md` seam results; maintainer listening note |
 | WNZ-9 | Saved mixes: save/load/delete (F9 MVP) | `relaunch()` persistence test |
 | — | **MVP done**: test build to maintainer | |
-| WNZ-10 | Remaining sounds, starter mixes, reorder, fade length, mix-with-others (F2, F8, F9, F12) | Tests; credits screen lists all |
-| WNZ-11 | Export/import with value-range validation (F16), Sound credits entry in Help and about | Round-trip test incl. unknown sound id and semantic fuzz cases |
+| WNZ-10 | Remaining sounds, starter mixes, reorder, fade length, mix-with-others (F2, F8, F9, F12) | Tests; the core licences page lists every sound |
+| WNZ-11 | Export/import with value-range validation (F16), sound credits on the core licences page | Round-trip test incl. unknown sound id and semantic fuzz cases |
 | WNZ-12 | 8 h soak on both reference devices (F14) | Results in `docs/perf.md` |
 | WNZ-13 | Store listing (no health claims), screenshots, `store-answers.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0 |
 

@@ -172,7 +172,7 @@ None app-direct. Kit plugins only (`sqflite`, `permission_handler`, `home_widget
 `capabilities: [db, permissions, homewidget, time, text]`, `haptics: false`, `permissions: {android: [ACTIVITY_RECOGNITION,
 POST_NOTIFICATIONS], ios: [NSMotionUsageDescription]}` (FGS, FGS_HEALTH and RECEIVE_BOOT_COMPLETED are derived),
 `android: {foreground_services: [health], components: [{kind: service, class: .StepCounterService, fgs_type: health, exported: false},
-{kind: receiver, class: .StepBootReceiver, actions: [BOOT_COMPLETED], exported: false}]}`, `homewidget: {android: [today_steps]}`, size budget first
+{kind: receiver, class: .StepBootReceiver, actions: [BOOT_COMPLETED], exported: false}]}`, `homewidget: {android: [today_steps]}`, `tests: {android_unit: true}` (Gradle JVM tests of the step-counter Kotlin), size budget first
 measure + 10% (expected ~10 MB). The release APK's exported components are checked against this list (PLATFORM SEC-08).
 
 ## 9. Risks and unknowns
@@ -198,7 +198,7 @@ measure + 10% (expected ~10 MB). The release APK's exported components are check
 ## 10. Plan items
 Kit prerequisites (PLATFORM round 2 ids): PLT-33 (db), PLT-21 (permissions, + `activityRecognition`), PLT-43 (homewidget, W9), PLT-42 (days),
 PLT-29 (CsvWriter), PLT-46 (`HistoryView`), the `serenity_tool sync` support for app-owned services/receivers (PLT-47),
-`RegionDefaults` (requested), and Gradle JVM unit tests for app Kotlin in CI (requested).
+`RegionDefaults` (PLT-10, incl. `distance`), and Gradle JVM unit tests for app Kotlin in CI (`serenity.yaml tests.android_unit: true`, PLT-14d; both accepted in PLATFORM round 3b).
 **Every item adds its strings in en, pt (Brazilian) and es (neutral Latin American) in the same PR and writes the
 integration test for its own ACs; STP-11 only reviews wording.**
 | Id | Item | Done when |

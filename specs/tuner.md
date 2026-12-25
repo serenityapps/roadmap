@@ -116,7 +116,8 @@ lib/
 ```
 No app-owned isolate code: windows go to a kit `StreamWorker<Float32List, PitchReading>` (DECISIONS-round1 #12,
 ARC-07/ARC-49) running `PitchStep`, with `Backpressure.dropWhileBusy` and `TransferableTypedData` handled by kit. The
-composition root spawns it (`StreamWorker.spawn(createPitchStep)`, a top-level factory) and passes the instance to
+composition root spawns it (`StreamWorkerFactory.spawn(createPitchStep)`, a top-level function; core factory from `AppDependencies`,
+PLATFORM round 3b) and passes the instance to
 `TunerViewModel`'s constructor; tests pass `InlineStreamWorker`, so VM tests are synchronous and deterministic
 (SE-66). `TunerViewModel` takes the injected `Clock` for the 2-min idle stop, the 300 ms in-tune hold,
 the 150 ms mic restart and announcement rate limits.
@@ -185,7 +186,7 @@ size_budget_kb: {apk_arm64: 11000}
 
 KeyValueStore only, through `PrefKey<T>` (DECISIONS-round1 #12, names `<app>.v1.<name>`): `tuner.v1.settings` (a4,
 noteNames, accidentals, tolerance, sensitivity, spoken, keepAwake), `tuner.v1.preset` (preset id or custom id),
-`tuner.v1.custom_tunings` (JSON list, ≤20, each `{id, name, strings: [midi]}`). Corrupt JSON → fallback + log comes
+`tuner.v1.customTunings` (JSON list, ≤20, each `{id, name, strings: [midi]}`). Corrupt JSON → fallback + log comes
 from `PrefKey` (ENGINEERING §9); each key is covered by `expectPrefKeyContract`. Export envelope
 `data: {customTunings, settings}`.
 

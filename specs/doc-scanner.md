@@ -124,7 +124,7 @@ launch).
 - `network: false`. Managed manifest removes `RECORD_AUDIO` from the camera plugin and keeps
   `WRITE_EXTERNAL_STORAGE` only with `maxSdkVersion="28"` (same sync feature as qr/image-resizer).
 - Storage: `app-support/scans/<scanId>/` with `scan.json` manifest, `orig/<pageId>.jpg` (originals, EXIF stripped on
-  write except orientation), `page/<pageId>.jpg` (processed). Exports are built in a `WorkDir` session (cache) and
+  write except orientation), `page/<pageId>.jpg` (processed). Exports are built in a core `WorkDir` session (`work/`, never backed up) and
   deleted on leaving the export sheet, or 24 h after the last change if the app was killed meanwhile. Delete sets
   `deletedAt` in `scan.json`; the folder is removed 30 days later or on Delete now.
 - **Backups:** scans are documents people expect to keep, but Android Auto Backup caps at 25 MB per app (a few
@@ -190,7 +190,7 @@ lib/
 | `serenity_core` | Shell, settings, supporter (`isIdle` rule in §5), Commands, `PrefKey<T>`, `ShareService.shareFiles`, `JobRunner`, `UndoableList<Page>` (PLT-50), `Haptics`, `StreamWorker` (PLT-28), `Clock` |
 | `serenity_permissions` | `PermissionGate(camera)` |
 | `serenity_camera` | `CameraService` (injected) → preview, `frames`, `FrameGeometry`, `capture`, torch, focus (PLT-22/PLT-24) |
-| `serenity_files` | `PhotoPicker`, `IncomingShare` (`image/*`), `GallerySaver`, `FileSaver.saveAs` + `saveAllTo`, `WorkDir` sessions, `FreeSpace` |
+| `serenity_files` | `PhotoPicker`, `IncomingShare` (`image/*`), `GallerySaver`, `FileSaver.saveAs` + `saveAllTo`, `FreeSpace`; core `WorkDir` sessions (PLATFORM round 3b) |
 | `serenity_image` | `perspective`, `filter` (Enhanced, Grayscale, B/W adaptive), `stripMetadata`, downsampled decode, `TargetSizeSearch`; **additions §8.4** |
 | `serenity_pdf` | `imagesToPdf`, `PageLayout`, `PageSizeDefaults` (pure-Dart writer; no `composeToFile`, no PDFium) |
 | `serenity_ui` | W1 set, `CameraOverlayFrame` (dim surround off; quad overlay is app-specific painter), `TorchToggle`, `PermissionCard`, `ThumbnailGrid`, `DraggableHandle`, `NudgePad` (loupe option), `ProgressPanel`, `OutputPanel`, `SegmentedControl`, `SerenityChip`, `EmptyState`, `ErrorState`, `SerenityToast`, `InlineTip`. `QuadEditor` has one user, so it lives in this app's `lib/ui/core/` (ARC-19) |
@@ -234,7 +234,7 @@ the app (one user, PLATFORM §2.3). The worker isolate plumbing is kit `StreamWo
 | `serenity_camera` | `frames` must carry rotation and the mapping from frame to preview coordinates (`FrameGeometry`), and `capture()` must report the same orientation; also `analysisSize` choice (640×480 for doc-scanner, larger for qr) | qr needs the mapping to draw detected code corners too |
 | `serenity_pdf` | pure-Dart writer on `pdf` (`imagesToPdf`, `PageLayout`, `PageSizeDefaults`; DECISIONS-round1 #8) | pdf-tools, meds |
 | `serenity_core` | `StreamWorker<I, O>` + `InlineStreamWorker` (DECISIONS-round1 #12) | sound-meter, tuner |
-| `serenity_files` | `WorkDir` sessions with 24 h expiry, `FileSaver.saveAllTo` (requested in image-resizer §8.4) | image-resizer, pdf-tools, voice-recorder |
+| `serenity_files` + core | core `WorkDir` sessions with 24 h expiry (round 3b), `FileSaver.saveAllTo` (requested in image-resizer §8.4) | image-resizer, pdf-tools, voice-recorder |
 
 `QuadEditor` was planned for kit W8/PLT-53; under ARC-19 it moves into this app (one user) and PLT-53 keeps only
 `ImagePrimitives`, `perspective` and `filter` (requested of PLATFORM).
@@ -274,7 +274,7 @@ PDF per scan (1.0) — see Q2.
 ## 10. Plan items
 
 Prerequisites (PLATFORM round 2 ids): PLT-21, PLT-22/PLT-24 (camera; frames incl. `FrameGeometry` = DS-K2), PLT-23/PLT-26 (files), PLT-28
-(`StreamWorker`), PLT-38 (`FreeSpace`), PLT-39 (`DraggableHandle`/`NudgePad`), PLT-40/PLT-41 (image, `JobRunner`, `TargetSizeSearch`,
+(`StreamWorker`), PLT-38 (`FreeSpace`), PLT-39 (`DraggableHandle`), PLT-22c (`NudgePad`, round 3b), PLT-39b (`RecentlyDeletedList`, `MissingMediaGroup`), PLT-40/PLT-41 (image, `JobRunner`, `TargetSizeSearch`,
 `OutputPanel`, `ThumbnailGrid`), PLT-49 reshaped (pure-Dart `imagesToPdf`), PLT-50 (`UndoableList`), PLT-53 (perspective, filters,
 `ImagePrimitives` = DS-K1; `QuadEditor` moves to DS-5), `WorkDir` sessions + `FileSaver.saveAllTo` (requested of PLATFORM).
 

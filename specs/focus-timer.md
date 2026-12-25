@@ -139,7 +139,7 @@ lib/
   the ongoing chronometer notification (Android) for the current segment with `timeoutAfter` = remaining ms. On
   pause/stop: `cancel` those ids. On each boundary while alive: log the session (if focus), play chime if foreground,
   update the ongoing notification.
-- **Idempotent logging:** Start generates a `timelineId` (UUID v4 from the injected id generator) stored in the snapshot;
+- **Idempotent logging:** Start generates a `timelineId` (UUID v4 from the injected core `IdGenerator`) stored in the snapshot;
   a session's primary key is the string `"$timelineId:$segmentIndex"`, inserted with `INSERT OR IGNORE`. Resume keeps
   the same `timelineId` (the wall anchor changes, the id doesn't); restore walks `positionAt(now)` and logs every
   finished focus segment since the snapshot. This is what makes F10 exact (SE-57; never `hashCode`/`Object.hash`).
@@ -155,7 +155,7 @@ lib/
 
 | Package | Use |
 | --- | --- |
-| `serenity_core` | shell, settings, supporter, `KeyValueStore` + `PrefKey<T>`, `ExportService`/`ImportService` (JSON + CSV), `Haptics`, `ScreenAwake`, UUID v4 generator (requested from PLATFORM) |
+| `serenity_core` | shell, settings, supporter, `KeyValueStore` + `PrefKey<T>`, `ExportService`/`ImportService` (JSON + CSV), `Haptics`, `ScreenAwake`, `IdGenerator.uuidV4()` (core, PLT-8; PLATFORM round 3b) |
 | `serenity_time` / `serenity_text` | `Clock`, **`SegmentClock` (PLT-32)**, `DayKey`/`DailySeries`/`SeriesStats`/`PeriodWindow` (PLT-42a) / `CsvWriter` (PLT-29), `RegionDefaults` |
 | `serenity_notify` | `Notifier` (channels "Block alerts" ×4 and "Running timer"), `scheduleAt` exact, `cancel`, `exactAlarmState`, `ensurePermission`; Android chronometer fields and `timeoutAfter` (**API addition, see §9 R2**) |
 | `serenity_permissions` | `PermissionGate`/`PermissionCard` for notifications |
@@ -180,7 +180,7 @@ capabilities: [notify, permissions, audio, db, time, text]
 android: {foreground_services: [], exact_alarm: use}   # sync derives USE_EXACT_ALARM + SCHEDULE_EXACT_ALARM maxSdk 32
 ios: {time_sensitive: true}                            # entitlement once the Apple account exists
 haptics: true
-permissions: {android: [POST_NOTIFICATIONS, VIBRATE], ios: []}
+permissions: {android: [], ios: []}                    # POST_NOTIFICATIONS and VIBRATE derived from `notify` (ARC-12)
 size_budget_kb: {apk_arm64: 11000}
 ```
 

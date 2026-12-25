@@ -145,7 +145,8 @@ ui/
 ```
 
 - **Pipeline (on core `StreamWorker`, round-1 decision 12 / ARC-40):** `MicInput.start(MicConfig(measurement:
-  true, sampleRate: native))` → `StreamWorker<PcmFrame, LevelReading>.spawn(() => MeterPipeline(...))`. The app
+  true, sampleRate: native))` → `StreamWorkerFactory.spawn<PcmFrame, LevelReading>(createMeterPipeline)` (core factory injected through
+  `AppDependencies`, PLATFORM round 3b). The app
   supplies only `MeterPipeline`, a pure `WorkerStep`: Int16 frames → float → weighting filter → squared → time
   weighting (fast/slow) and 1 s Leq blocks → over-range check → `LevelReading` events at 10 Hz. Work per 48 kHz
   second is ~48k biquad steps ×2, trivial, but kept off the UI isolate to protect frames (ENGINEERING §15); the kit
