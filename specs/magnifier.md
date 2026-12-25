@@ -1,6 +1,7 @@
 # magnifier: camera magnifier with light, freeze and contrast filters
 
-Status: draft v1, 2026-12-25, spec writer. Follows `specs/PLATFORM.md`. Facts checked on 2026-12-25 are linked;
+Status: draft v2, 2026-12-25, spec writer (round-1 findings resolved; log in
+`reviews/round1/resolution-sensors.md`). Follows `specs/PLATFORM.md`. Facts checked on 2026-12-25 are linked;
 anything not checked is marked **(verify)**.
 
 ## 1. Summary
@@ -13,8 +14,8 @@ magnify a photo without any permission. No ads before magnifying, no account, no
 - Repo: `magnifier` · App id: `org.serenityapps.magnifier`
 - Launcher name: en "Magnifier", pt "Lupa", es "Lupa"
 - Store name (≤30): en "Magnifier – No Ads, Private" · pt "Lupa – Sem Anúncios" · es "Lupa – Sin Anuncios"
-- `serenity.yaml`: `network: false`, `capabilities: [camera, permissions, files]`,
-  permissions `android: [CAMERA]`, `ios: [NSCameraUsageDescription]`
+- `serenity.yaml`: `network: false`, `capabilities: [camera, permissions, files]`, `haptics: true`,
+  `locales: [en, pt, es]`, permissions `android: [CAMERA]`, `ios: [NSCameraUsageDescription]`
 
 ## 2. Who it's for and the job
 
@@ -52,20 +53,20 @@ ACs run as integration tests with `serenity_camera`'s `FakeCameraSession` render
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
 | F1 | Live magnifier on launch | With camera granted: cold launch shows the live view at the last zoom with no screen in front; first launch ever shows the camera area with a `PermissionCard` "Magnify with your camera" + "Start magnifier"; tapping it requests the permission; granted → live | MVP |
-| F2 | Zoom: pinch, slider, −/+ | Pinch, slider drag, or −/+ buttons change zoom within the session's `zoomRange` in 0.5× steps (buttons); zoom shown as "4×" and announced; "Remember zoom" (default on) restores it next launch | MVP |
+| F2 | Zoom: pinch, slider, −/+ | Pinch, slider drag, or −/+ buttons change zoom within the session's `zoomRange` in 0.5× steps (buttons); zoom shown as "4×" and announced; the last zoom is always restored next launch (no setting, UX-24) | MVP |
 | F3 | Light | Torch button toggles the torch (hidden if `hasTorch` is false); state label "Light on/off"; turns off when the app goes to background | MVP |
-| F4 | Freeze | Tap Freeze: the preview pauses instantly, then a full-resolution still replaces it within 1.5 s (spinner meanwhile); the still can be pinch-zoomed up to 4× beyond the live zoom and panned; "Back to live" returns; the still is deleted on unfreeze and on app close | MVP |
+| F4 | Freeze | Tap Freeze: the preview pauses instantly, then a full-resolution still replaces it within 1.5 s (spinner meanwhile); haptic `success` when the still is ready; the still can be zoomed up to 4× beyond the live zoom and panned, with gestures or without: Zoom −/+ act on the still, a "Move" `NudgePad` (four labelled arrows, ≥56 dp) pans by 20% of the view per tap, double-tap zooms 2× at that point, and screen readers get scroll actions (D30). AC: with no gestures, the fixture's bottom-right corner can be reached and read at 4×. "Back to live" returns; the still is deleted on unfreeze, on `paused` and at the next start (each tested) | MVP |
 | F5 | Tap to focus, focus lock | Tap on the view focuses there (focus ring animation, static with Reduce Motion); "Lock focus" button locks focus and exposure; label "Focus locked" | 1.0 |
-| F6 | Contrast filters | Filter button opens a `SerenitySheet`: Normal, High contrast, Grayscale, Inverted, White on black, Yellow on black, Black on yellow; applies to live and frozen views; last filter remembered; golden per filter on the fixture | 1.0 |
+| F6 | Contrast filters | Filter button opens a `SerenitySheet`: Normal, High contrast, Grayscale, Inverted, White on black, Yellow on black, Black on yellow; applies to live, frozen and photo views; the last filter is always remembered (no "Default filter" setting, UX-24); golden per filter on the fixture | 1.0 |
 | F7 | Brightness | Brightness −/+ (camera exposure offset, within the device's range, 5 steps each way); hidden when the device reports no range | 1.0 |
 | F8 | Lifecycle and errors | Background → camera released (fake records `dispose`), resume → live in ≤1 s with same zoom/filter; camera in use by another app → `ErrorState` "The camera is busy. Close other camera apps and try again." + Try again | MVP |
-| F9 | Magnify a photo (no permission) | "Magnify a photo" (in the permission-denied card and in the menu) opens the system photo picker (no permission); picked image shows with zoom, pan and filters | 1.0 |
-| F10 | Share the frozen image | On a frozen view, "Share" opens the system share sheet with a JPEG (filter applied, no location metadata); nothing is written to the gallery by the app | 1.0 |
+| F9 | Magnify a photo (no permission) | "Magnify a photo" (in the permission-denied card and in the menu) opens the system photo picker (no permission); picked image shows with zoom, pan and filters, using the same gesture-free controls as F4 (Zoom −/+, Move pad, double-tap, scroll actions) | 1.0 |
+| F10 | Share the frozen image | On a frozen or photo view, "Share" opens the system share sheet with a **PNG**: the still rendered through the same `ColorFilter.matrix` into a `PictureRecorder`, downscaled to ≤4096 px on the long edge, encoded by `dart:ui` (`toByteData(format: png)`), so no EXIF or location can be carried over, including from a picked photo; nothing is written to the gallery by the app. AC: output is PNG, filter applied (pixel check on the fixture), no metadata chunks besides IHDR/IDAT/IEND | 1.0 |
 | F11 | Quick Settings tile (Android) | Adding the "Magnifier" tile and tapping it opens the app live (collapsing the shade); tile label localized | 1.0 |
-| F12 | Big, high-contrast controls | All controls ≥56 dp with labels under icons, on a dark translucent bar that keeps 4.5:1 contrast over any camera image; layout works at 200% text without covering more than 35% of the view (golden check at 2×) | MVP |
+| F12 | Big, high-contrast controls | All controls ≥56 dp with labels under icons, on a dark translucent bar that keeps 4.5:1 contrast over any camera image; layout works at 200% text without covering more than 35% of the view: widget test at 2.0× text and 320×640 dp asserts `controlBar.height / viewHeight ≤ 0.35`; goldens at 2× stay for looks | MVP |
 | F13 | Keep screen on | Screen stays on while live or frozen; released on background; Settings switch | 1.0 |
-| F14 | Settings | Remember zoom, Light on when opening (default off), Keep screen on, Default filter, Haptics (core), Theme (core), Support/Rate/Restore, Help, About, Licences, Privacy, Diagnostics (≤12 rows) | 1.0 |
-| F15 | Supporter prompt (platform's) | Idle hook: never while live or frozen (the user is reading); only on the photo-picker empty state or on returning from Settings, per policy rules | 1.0 |
+| F14 | Settings | Core's rows (Appearance, Haptics, Support and rate, Help and about; round-1 decision 1) plus magnifier's: Light on when opening (default off), Keep screen on. 6 rows (D15) | 1.0 |
+| F15 | Supporter prompt (platform's) | Platform rules (round-1 decision 3). Idle hook: never on the live or frozen view (the user is reading); true only on the photo view after a picker opened from "Choose another photo" has closed; otherwise magnifier shows no unrequested card (UX-25). `SupportPromptSlot` below the photo view's actions | 1.0 |
 | F16 | Permission denied | Denied → card "Camera access is off. You can still magnify a photo." with "Magnify a photo"; permanently denied → the next tap on "Start magnifier" shows "Open settings"; after returning with access granted, live starts without another tap | MVP |
 
 ## 5. Out of scope / later, and anti-features
@@ -91,15 +92,16 @@ ACs run as integration tests with `serenity_camera`'s `FakeCameraSession` render
 1. **Magnifier (home)**
    - Full-bleed camera preview (`CameraSession.preview`) inside a `ColorFiltered` layer for filters.
    - Bottom control bar (dark translucent): **Freeze** (primary, largest), Light, Zoom −, zoom value, Zoom +,
-     Filter; zoom slider (`ZoomSlider`, W3) above the bar; top bar: Lock focus, overflow (Magnify a photo,
-     Settings, Help).
+     Filter; zoom slider (`ZoomSlider`, W3) above the bar; top bar: Lock focus, "Magnify a photo" (labelled icon
+     button) and the labelled settings gear at the trailing end (UX-03; Help is under Settings → Help and about).
    - States: **first run** (`PermissionCard` + Start magnifier); **starting** (black view + spinner ≤1 s);
      **live**; **frozen** (still with `InteractiveViewer`, "Back to live" replaces Freeze as primary, Share
-     visible); **capturing still** (paused frame + spinner); **denied** (card with Magnify a photo);
+     visible, Zoom −/+ act on the still, the "Move" `NudgePad` appears above the bar); **capturing still** (paused frame + spinner); **denied** (card with Magnify a photo);
      **permanently denied** (card with Open settings on next tap); **camera busy/error** (`ErrorState`);
      **no camera** (tablet without back camera: `EmptyState` + Magnify a photo).
-2. **Photo view** (from the picker): image with zoom/pan, filters, Share; "Choose another photo"; empty state
-   if the picker is cancelled returns to the previous screen.
+2. **Photo view** (from the picker): image with zoom/pan (gestures, Zoom −/+, Move pad), filters, Share;
+   "Choose another photo"; support card slot below the actions (F15); a cancelled picker returns to the previous
+   screen.
 3. **Filter sheet** (`SerenitySheet`), radio list with live mini-previews (fixture-rendered in goldens).
 4. **Settings**, **Help** (tips: rest your elbows, use Freeze for steady reading, use Light in dim places),
    **About**, **Licences**, **Diagnostics**: core.
@@ -113,9 +115,9 @@ Portrait and landscape both supported (reading a wide label sideways); controls 
   photo magnifying (F9) and the denied card. The `camera` plugin's `RECORD_AUDIO` and `WRITE_EXTERNAL_STORAGE`
   entries are removed by the managed manifest block (PLATFORM §2.2); the release permission diff proves it.
 - **Photos:** system Photo Picker (Android) / PHPicker (iOS) through `serenity_files`: no permission.
-- **Files:** frozen stills in the app's cache directory, deleted on unfreeze and on start; the shared JPEG is
-  re-encoded without EXIF (no GPS is ever written; still captures from the `camera` plugin carry no location
-  unless the app adds it **(verify on device)**).
+- **Files:** frozen stills in the app's cache directory, deleted on unfreeze, on `paused` and at the next start; the
+  shared image is a PNG re-rendered from pixels, so no EXIF (GPS, device, time) survives, whether the source was a
+  capture or a picked photo (F10).
 - **Network:** false. **Logging:** never logs images or filenames.
 - **Store answers:** Play "No data collected" (camera frames processed on device only); App Store "Data Not
   Collected"; `PrivacyInfo.xcprivacy` (UserDefaults CA92.1; file timestamp API if the cache cleanup reads dates:
@@ -140,25 +142,30 @@ ui/
 android/ … /MagnifierTileService.kt   # §8.5
 ```
 
-- `MagnifierViewModel` owns the `CameraSession` lifecycle (open on start/resume, dispose on pause through core
+- `MagnifierViewModel` gets `CameraService` (injected through `AppDependencies`, round-1 decision 7; tests use
+  `FakeCameraService`) and owns the `CameraSession` lifecycle (open on start/resume with
+  `preview: PreviewQuality.high1080, quality: CaptureQuality.max`, dispose on pause through core
   `LiveSourceLifecycle`), zoom, torch, focus lock, exposure, filter and freeze. Commands (all `Result`-returning
   calls into `serenity_camera`): `start` (permission → open), `setZoom`, `toggleTorch`, `focusAt`, `toggleLock`,
-  `setExposure`, `freeze` (pause → capture → write cache → state frozen), `unfreeze`, `share`.
-- Filters are applied in the widget layer with `ColorFiltered(ColorFilter.matrix(...))` from the domain matrices;
-  for Share, the same matrix is applied to the still in `Isolate.run` with the `image` package via
-  `serenity_image` **only if** that package already exists when MAG-9 lands; otherwise a tiny matrix loop on the
-  decoded pixels (≤60 lines) in the app (Q2).
+  `setExposure`, `freeze` (pause → capture → write cache → state frozen), `unfreeze`, `pan(direction)`, `share`.
+- Filters are applied in the widget layer with `ColorFiltered(ColorFilter.matrix(...))` from the domain matrices.
+  For Share, `ui/core/filtered_png_renderer.dart` draws the still through the same `ColorFilter.matrix` into a
+  `PictureRecorder` at ≤4096 px long edge, `toImage` → `toByteData(format: png)` (GPU, no pixel loop, no `image`
+  dependency, no later move to `serenity_image`: ARC-35, SE-35).
 
 ### 8.2 Shared packages and design-system components
 
-- `serenity_camera`: `open`, `preview`, `setTorch`/`hasTorch`, `zoomRange`/`setZoom`, `freeze`/`unfreeze`,
-  `focusAt`, `lockExposure`, `capture`, `dispose`; **needs additions** (§8.4).
+- `serenity_camera`: `CameraService.open` (injectable factory) → `CameraSession`: `preview`, `setTorch`/`hasTorch`,
+  `zoomRange`/`setZoom`, `freeze`/`unfreeze`, `focusAt`, `lockExposure`, `capture`, `dispose`; `PreviewQuality`;
+  **needs additions** (§8.4).
 - `serenity_permissions`: `PermissionGate` + `PermissionCard` for camera.
 - `serenity_files`: `PhotoPicker` (F9). (PLATFORM §2.1 matrix, round 2.)
-- `serenity_core`: shell, settings, `KeyValueStore`, Commands, `ScreenAwake`, `Haptics`, `LiveSourceLifecycle`,
-  share of a file (§8.4), `SupportPromptPolicy`.
-- `serenity_ui`: W1 (scaffold, buttons, icon buttons, sheet, toast, states, settings rows), W3 (`ZoomSlider`,
-  `TorchToggle`, `PermissionCard`).
+- `serenity_core`: shell, settings, `KeyValueStore` + `PrefKey`, Commands, `ScreenAwake`, `Haptics`,
+  `LiveSourceLifecycle`, `ShareService.shareFile(ShareFile(bytes: …, mime: 'image/png', name: …))`,
+  `SupportPromptPolicy`/`SupportPromptSlot`.
+- `serenity_ui`: W1 (scaffold, buttons, icon buttons, sheet, toast, states, settings rows, `SupportCard`), W3
+  (`ZoomSlider`, `TorchToggle`, `PermissionCard`, and `NudgePad`, requested earlier than W7 because magnifier is
+  now its first user; see the resolution log).
 
 ### 8.3 Third-party packages
 
@@ -173,8 +180,9 @@ None app-direct. `camera` 0.12.2 (+ `camera_android_camerax`) via `serenity_came
 | `exposureRange` + `setExposureOffset(double ev)` | `serenity_camera` | F7; doc-scanner and qr (dim codes) want it too |
 | `torchState` stream (torch can be switched off by the system, e.g. on low battery or when another app takes the camera) | `serenity_camera` | the Light button must not lie |
 | `capture()` returns orientation-corrected JPEG bytes with **no EXIF location**, and `CaptureQuality.max` | `serenity_camera` | magnifier freeze/share, doc-scanner pages |
-| `FakeCameraSession(fixture: ImageProvider)` in `testing.dart`, with scripted failures (busy, no torch, no zoom) | `serenity_camera` | goldens and integration tests for magnifier, qr, doc-scanner |
-| `ShareService.shareFile(bytes, mimeType, name)` beside `ExportService` | `serenity_core` | magnifier still, qr code PNG, image-resizer outputs, doc-scanner PDFs, voice-recorder clips, sound-meter CSV |
+| `CameraService` factory (no static `open`) + `FakeCameraService` returning `FakeCameraSession(fixture: ImageProvider)`, with scripted failures (busy, no torch, no zoom, open fails) in `testing.dart` | `serenity_camera` | round-1 decision 7; goldens and integration tests for magnifier, qr, doc-scanner |
+| `PreviewQuality {standard720, high1080, max}` on `open` | `serenity_camera` | keeps plugin types (`ResolutionPreset`) out of apps (SE-16) |
+| `NudgePad` in W3 (PLT-22) instead of W7 | `serenity_ui` | magnifier's gesture-free pan (UX-23) is its first user |
 | magnifier uses `serenity_files` (○ → ●) | PLATFORM §2.1 matrix | F9 |
 | `LiveSourceLifecycle` | `serenity_core` | as in compass/level |
 
@@ -187,13 +195,13 @@ iOS: none in 1.0.
 
 ### 8.6 Data model
 
-`KeyValueStore`: `magnifier.zoom.v1`, `magnifier.rememberZoom.v1`, `magnifier.filter.v1`,
-`magnifier.torchOnOpen.v1`, `magnifier.keepAwake.v1`. Frozen stills: `cache/frozen/<timestamp>.jpg`, at most one,
-deleted on unfreeze, on start and on `paused` → `detached`. No user-created data kept: export N/A (D24).
+`PrefKey`s (round-1 decision 12): `magnifier.v1.zoom`, `magnifier.v1.filter`, `magnifier.v1.torchOnOpen`,
+`magnifier.v1.keepAwake`; corrupt → defaults + `Log.warn`, each covered by `expectPrefKeyContract`. Frozen stills:
+`cache/frozen/<timestamp>.jpg`, at most one, deleted on unfreeze, on `paused` and at the next start. No user-created data kept: export N/A (D24).
 
 ### 8.7 Performance and size
 
-Preview at `ResolutionPreset.high` (1080p) for steadiness and battery; capture at max. Filters via `ColorFilter`
+Preview at `PreviewQuality.high1080` for steadiness and battery; capture at max. Filters via `ColorFilter`
 are GPU-cheap (no `saveLayer` beyond the filter's own). Measure frame times on the reference Android phone at 8×
 zoom with a filter (D09). Size: the camera plugin adds CameraX; budget = first measured + 10% **(measure; expect
 +1–2 MB over units)**.
@@ -210,19 +218,22 @@ zoom with a filter (D09). Size: the camera plugin adds CameraX; budget = first m
 
 ## 10. Plan items
 
+Every item adds its strings in en, pt and es in the same PR (round-1 decision 6) and writes the integration tests
+for the ACs it implements; it's done when those are green in CI.
+
 | Id | Item | Done when | Needs |
 | --- | --- | --- | --- |
 | MAG-0 | Repo from template, `new-app magnifier`, names, `serenity.yaml` (camera, permissions, files) | CI green; release permission diff shows only CAMERA (+ billing) | PLT-14, PLT-22, repo created |
-| MAG-1 | `MagnifierViewModel` on `FakeCameraSession`: first run, permission flow, live, lifecycle, errors (F1, F8, F16) | VM 100% | PLT-21, PLT-22 (+ §8.4 additions) |
+| MAG-1 | `MagnifierViewModel` on `FakeCameraService`: first run, permission flow, live, lifecycle, errors incl. open failure (F1, F8, F16) | VM 100% | PLT-21, PLT-22 (+ §8.4 additions) |
 | MAG-2 | Magnifier screen: preview, big control bar, zoom slider/buttons/pinch, light (F2, F3, F12) | goldens ×8 + tablet + landscape incl. 2× text; F2/F3/F12 ACs | MAG-1, PLT-22 (W3) |
-| MAG-3 | Freeze with full-res still, pan/zoom, cache cleanup (F4) | F4 AC; cleanup test | MAG-2 |
+| MAG-3 | Freeze with full-res still, pan/zoom with gestures and with Zoom −/+, `NudgePad`, double-tap, scroll actions; cache cleanup (F4) | F4 AC incl. the no-gesture corner read; cleanup tests (unfreeze, `paused`, next start) | MAG-2 |
 | MAG-4 | Focus tap + lock, brightness (F5, F7) | ACs; hidden when unsupported | MAG-2 |
 | MAG-5 | Filters: matrices, sheet, persistence (F6) | golden per filter; matrix unit tests | MAG-2 |
 | MAG-6 | Photo magnifying via `PhotoPicker` (F9) | F9 AC with fake picker | PLT-23, MAG-5 |
-| MAG-7 | Share frozen/photo image with filter applied, no EXIF (F10) | F10 AC; EXIF absent in output test | MAG-3, MAG-5 |
-| MAG-8 | Settings (F13, F14), Help, supporter idle hook (F15) | ACs | PLT-13 |
+| MAG-7 | Share frozen/photo image as PNG with filter applied (F10) | F10 AC; output is PNG with only IHDR/IDAT/IEND chunks | MAG-3, MAG-5 |
+| MAG-8 | Settings (F13, F14: 2 app rows), Help, supporter idle hook (F15) | ACs | PLT-13 |
 | MAG-9 | Android Quick Settings tile via `serenity.yaml` `android.tiles` (sync support is kit PLT-20) (F11) | manual device check logged; manifest diff matches | PLT-20 |
-| MAG-10 | Integration tests per AC, pseudo-locale, screenshots per locale | green on emulator | PLT-16 |
+| MAG-10 | Screenshots per locale + pseudo-locale run (AC tests already live in each item) | green on emulator | PLT-16 |
 | MAG-11 | Icon, store listing en/pt/es, store answers, privacy manifest, perf (8× zoom + filter) | `serenity_tool store` green | PLT-16 |
 | MAG-12 | 1.0.0 RC: DELIGHT checklist, size budget, CHANGELOG, test build | `test-build` APK at 1.0.0 | all |
 
@@ -231,6 +242,6 @@ zoom with a filter (D09). Size: the camera plugin adds CameraX; budget = first m
 1. **Android-first: publish magnifier on Google Play, and on the App Store only if review accepts it?**
    Recommended: yes. iOS's built-in Magnifier is strong; Android outside Pixels has nothing built in. Building the
    iOS target costs nothing extra (same code), so we try once and don't fight a 4.2 rejection.
-2. **Applying the filter to shared images: wait for `serenity_image` (lands with image-resizer, app 13) or write a
-   ~60-line pixel loop in the app now?** Recommended: write it in the app now and delete it when `serenity_image`
-   lands; waiting would leave "Share" sending an unfiltered image for months.
+2. ~~Applying the filter to shared images: wait for `serenity_image` or write a pixel loop now?~~ Withdrawn: the
+   filter is applied on the GPU through `ColorFilter.matrix` and shared as PNG (F10), so there is nothing to wait for
+   and no loop to write.

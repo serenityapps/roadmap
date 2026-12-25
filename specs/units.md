@@ -1,6 +1,7 @@
 # units: unit converter (revision for 1.0)
 
-Status: draft v1, 2026-12-25, spec writer. Revises the existing app in `serenityapps/units` (0.1.0: engine with
+Status: draft v2, 2026-12-25, spec writer (round-1 findings resolved; log in
+`reviews/round1/resolution-sensors.md`). Revises the existing app in `serenityapps/units` (0.1.0: engine with
 8 categories / 60 units, category list, unit picker, converter screen with swap and copy, en/pt/es). Follows
 `specs/PLATFORM.md` (kit monorepo, package names, version set, design-system waves). Facts checked on 2026-12-25
 are linked; anything not checked is marked **(verify)**.
@@ -16,7 +17,8 @@ ANTI-FEATURES gate, and the template's proving ground.
 - Repo: `units` · App id: `org.serenityapps.units`
 - Launcher name: en "Units", pt "Unidades", es "Unidades"
 - Store name (≤30): en "Unit Converter – No Ads" · pt "Conversor de Unidades" · es "Conversor de Unidades"
-- `serenity.yaml`: `network: false`, `permissions: {android: [], ios: []}`, `capabilities: [text]`, `locales: [en, pt, es]`
+- `serenity.yaml`: `network: false`, `permissions: {android: [], ios: []}`, `capabilities: [text]`, `haptics: true`, `locales: [en, pt, es]`
+  (pt = Brazilian Portuguese, es = neutral Latin American Spanish, round-1 decision 6)
 
 ## 2. Who it's for and the job
 
@@ -58,21 +60,21 @@ one `integration_test` (fakes injected through `AppDependencies`) unless it says
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
 | F1 | Convert as you type: value field, from unit, to unit, big result | Enter "100", pair °C→°F: result "212 °F" appears in the same frame batch as the keystroke (≤1 pump), no button press | MVP |
-| F2 | Open on the last conversion | Convert 3 ft→m, kill and relaunch: same category, pair and value shown, no screen in front | MVP |
-| F3 | Forgiving, locale-aware input | Parser table test (unit) passes; in en "1,234.5"→1234.5, in pt "1.234,5"→1234.5, "1,5" in en→1.5, "1 1/2"→1.5, "3/4"→0.75, pasted "5 km"→5 with "km" ignored, "−2" (U+2212)→−2; invalid input keeps the text and shows "Enter a number" under the field | MVP (fixes a bug: today "1,000" in en reads as 1) |
+| F2 | Open on the last conversion | Convert 3 ft→m, relaunch (`serenity_test` `relaunch`): same category, pair and value shown, no screen in front | MVP |
+| F3 | Forgiving, locale-aware input | Parser table test (unit) passes; in en "1,234.5"→1234.5, in pt "1.234,5"→1234.5, "1,5" in en→1.5, "1 1/2"→1.5, "3/4"→0.75, "−2" (U+2212)→−2; trailing text (typed or pasted) is split off by `UnitInputSplitter` once the input settles: "5 km" while the from unit is mi → the from unit switches to kilometre (and the category, if needed), announced "Converting from kilometres"; a suffix that matches no unit, or several units none of them in the current category, keeps the unit and the hint line says 'Read as 5 (ignored "kmh")'; invalid input keeps the text and shows "Enter a number" under the field | MVP (fixes a bug: today "1,000" in en reads as 1) |
 | F4 | Swap | Tap Swap: from/to exchange, value kept, result recomputed; screen reader announces the new pair | MVP |
 | F5 | Search all units | Type "psi" → Pressure · Pound per square inch first; "polegada" in pt → Inch; "kph" → km/h; accent- and case-insensitive; empty result shows "No unit matches "xyz"" + "Clear search" | 1.0 |
-| F6 | Favorites (pairs) | Tap ☆ on the converter: chip "psi → bar" appears on the home row and survives restart; long-press or the chip's menu → Remove, with Undo (5 s) | 1.0 |
-| F7 | Recents (pairs) | After 3 different conversions the home row shows them newest first (max 6, favorites excluded); Settings → "Clear recents" empties it with Undo; Settings → "Remember recent conversions" off stops recording and clears | 1.0 |
-| F8 | One-tap copy | Tap the result: the number (locale format, no unit) is copied, a toast "Copied 212" shows, haptic `success` if haptics are on; overflow menu "Copy with unit" copies "212 °F" | MVP (exists; moves to `CopyableValue`) |
-| F9 | All units in this category | Tap "All units": list of the value in every unit of the category, each row copyable; tap a row's "Use" → becomes the to unit | 1.0 |
+| F6 | Favorites (pairs) | Tap ☆ on the converter: chip "psi → bar" appears on the home row and survives restart; long-press or the chip's menu → Remove, with Undo (`SerenityToast`: accessible timeout, stays while a screen reader is on; round-1 decision 4) | 1.0 |
+| F7 | Recents (pairs) | After 3 different conversions the home row shows them newest first (max 6, favorites excluded); Settings → "Clear recents" empties it with Undo; Settings → "Remember recent conversions" off stops recording and clears the list with a toast "Recents cleared" + Undo; Undo restores the list and leaves the switch off | 1.0 |
+| F8 | One-tap copy | Tap the result: the number (locale format, no unit) is copied, a toast "Copied 212" shows, haptic `success` if haptics are on; long-press on the result, or the ⋮ button beside it (labelled "More copy options"), offers "Copy 212" and "Copy 212 °F" | MVP (exists; moves to `CopyableValue`) |
+| F9 | All units in this category | Tap "All units": list of the value in every unit of the category, each row showing the value with the unit symbol and the unit name as a separate label (no plural forms needed; any name shown next to a value uses an ICU plural), each row copyable; tap a row's "Use" → becomes the to unit | 1.0 |
 | F10 | Mixed results for height and weight | When to = foot or inch: secondary line "5 ft 10.9 in"; to = pound or ounce: "7 lb 4.6 oz"; rounding never shows "12 in" or "16 oz" (carries to the next unit) | 1.0 |
 | F11 | Precision setting | Settings → Precision: Auto (default: up to 10 significant digits, trailing zeros trimmed, scientific below 1e-6 and at or above 1e15 in magnitude) or fixed 0/1/2/3/4/6/8 decimals; change applies to the visible result immediately | 1.0 |
 | F12 | 12 categories, ~95 units | Catalog test (unit): every unit round-trips 1e-9 relative; every unit has a name in en/pt/es and ≥0 aliases; categories: length, mass, temperature, volume, area, speed, time, digital storage (existing) + **pressure, energy, power, fuel economy** (new) | 1.0 |
 | F13 | Device-based defaults | On first launch with region US the length default pair is ft→m, elsewhere m→ft (same rule per category, table in §8.4); the device's decimal mark and grouping are used | 1.0 |
-| F14 | Settings screen (core shell) | Theme (system/light/dark), Precision, Haptics, Remember recents, Clear recents, Support, Rate, Restore purchase, Help/tips, About, Licences, Privacy, Diagnostics: ≤12 visible rows in groups (D15), each with a working default | 1.0 |
-| F15 | Supporter prompt, the platform's | Using `SupportPromptPolicy` with units' idle hook (§8.6): with a fake clock and store, the card never shows on day 1, in session 1–2, while the field has focus, or within 2 s of a result change; it shows once when the rules pass; back/×/"No thanks" retire it forever; never after a purchase | 1.0 |
-| F16 | Accessible and localized | Every screen passes `expectAccessible` + 2× text goldens; result is a live region announced once per settled value (debounced 500 ms, not per keystroke); en, pt, es complete; en-US spellings (meter, liter) via `app_en_US.arb` | 1.0 |
+| F14 | Settings screen (core shell) | Core's rows (Appearance, Haptics, Support and rate, Help and about; round-1 decision 1) plus units' Conversion section: Precision, Remember recent conversions, Clear recents. 7 rows in all (D15 ≤12), each with a working default | 1.0 |
+| F15 | Supporter prompt, the platform's | Core `SupportPromptSlot` with units' idle hook (§8.6) and the platform rules (round-1 decision 3): with a fake clock and store, the card never shows before ≥10 min total use AND the 3rd session AND a 2nd distinct day, never on install day, never while the field has focus or within 2 s of a result change; buttons as core's `SupportCard` defines them (price and "once" shown, "No thanks"; PLATFORM §7.5); shown in one session only (leaving or closing without answering counts as "No thanks"); never shown to supporters; Settings → Support and rate always works | 1.0 |
+| F16 | Accessible and localized | Every screen passes `expectAccessible` + 2× text goldens; the result uses `BigReadout`'s standard behaviour (PLATFORM §5, UX-07): one focusable node that reads value, unit and pair; units keeps "announce changes" on with no setting, band = a settled result (no keystroke for 500 ms), within the platform's 2 s limit (the latest settled value is announced when the window ends), never per keystroke; en, pt (Brazilian), es (Latin American) complete; en-US spellings (meter, liter) via `app_en_US.arb` | 1.0 |
 | F17 | Inline tips (D04) | First converter visit shows one tip under the result: "Tap the result to copy it"; × closes it forever; it's listed in Settings → Help | 1.0 |
 
 Not a feature but a release gate: release APK has **zero** permissions except what the Billing library adds
@@ -103,13 +105,16 @@ Not a feature but a release gate: release APK has **zero** permissions except wh
 All built from `serenity_ui` (W1 components). One primary action per screen (D12).
 
 1. **Converter (home)**, `ui/converter/`
-   - Top: `SerenitySearchField` ("Search units"), settings `SerenityIconButton` (labelled).
-   - Chips row: favorites then recents (`QuickAddChips` would be W9; for 1.0 use a horizontal list of
-     `SerenityChip`, see §8.5); hidden when both are empty.
+   - Top: `SerenitySearchField` ("Search units"), settings: the labelled gear `SerenityIconButton` at the trailing end
+     of the app bar (PLATFORM §5, UX-03).
+   - Chips row: favorites then recents as `SerenityChip`s in a `Wrap` of at most 2 lines (nothing scrolls
+     sideways, D28); chips that don't fit collapse into a "More (4)" chip that opens a `SerenitySheet` list of all
+     favorites and recents. At ≥1.5× text the row becomes a vertical list of up to 3 items plus "More". Hidden when
+     both are empty.
    - Category selector: current category name as a tappable header → `SerenitySheet` with the 12 categories.
    - `NumberField` (value) with the from unit as a trailing tappable label; Swap `SerenityIconButton` (labelled
-     "Swap units"); to unit label; **`BigReadout`** result (primary element, `CopyableValue`); secondary line for
-     F10; ☆ favorite toggle; "All units" `SerenityButton` (secondary).
+     "Swap units"); to unit label; **`BigReadout`** result (primary element, `CopyableValue`; long-press or the ⋮
+     "More copy options" button for F8's two copy forms); secondary line for F10; ☆ favorite toggle; "All units" `SerenityButton` (secondary).
    - States: **normal**; **invalid input** (field error "Enter a number", result shows "—", input kept);
      **empty value** (result "—", no error until the field loses focus); **result out of range** (non-finite →
      "Too large to show", copy disabled); **no favorites/recents** (row hidden, no empty-state clutter);
@@ -121,11 +126,13 @@ All built from `serenity_ui` (W1 components). One primary action per screen (D12
 3. **Search results** (inline on home when the search field has text; not a route)
    - Grouped by category (`SectionHeader`); tapping a unit sets it as the from unit if it's a different category
      (to = the category default partner) or as the to unit if same category. States: no match (as above).
+   - Back (D38): with text in the search field, system back (and predictive back) clears the search and returns
+     focus to the converter; a second back leaves the app.
 4. **All units** (sheet), `ui/all_units/`
    - Value + from unit at top; list of every unit's result, each row `CopyableValue` + "Use". States: invalid input
      → "Enter a number first" with a "Back to the converter" button.
-5. **Settings** (core `SettingsScreen.build` with units' Conversion section: Precision, Haptics is core's,
-   Remember recents, Clear recents).
+5. **Settings** (core shell rows + units' Conversion section: Precision, Remember recent conversions, Clear
+   recents; F14).
 6. **Help / tips**, **About**, **Licences**, **Diagnostics**: core screens, unchanged.
 
 Rotation/tablet: single column, max content width 600 dp centred (§8.10); checked at 320 dp and ≥840 dp (D40).
@@ -138,7 +145,7 @@ Rotation/tablet: single column, max content width 600 dp centred (§8.10); check
 - **Storage:** `SharedPreferencesWithCache` keys (§8.3). Included in Android Auto Backup (managed
   `backup_rules.xml`) and iOS backup; the supporter "answered" flag is backed up too (no prompt after restore).
 - **Logging:** never logs typed values, results or search text (ENGINEERING §7); logs only events like
-  `prefs.corrupt key=units.favorites.v1`.
+  `prefs.corrupt key=units.v1.favorites`.
 - **iOS `PrivacyInfo.xcprivacy`:** `NSPrivacyTracking` false, no tracking domains, no collected data types,
   required-reason API `NSPrivacyAccessedAPICategoryUserDefaults` with reason `CA92.1` (shared_preferences)
   **(verify the plugin's own manifest covers it; the app's must still declare its own use)**.
@@ -158,23 +165,24 @@ lib/
   routing/routes.dart            # converter (home), unitPicker, settings (core), about (core)
   domain/
     models/  unit.dart (Unit, UnitId), category.dart, unit_converter.dart (sealed: Affine, Reciprocal),
-             conversion_pair.dart, precision.dart, converter_state.dart
+             conversion_pair.dart, converter_state.dart     # precision = serenity_text DigitPrecision
     conversion/  conversion_engine.dart     # convert(value, from, to) → Result<double>
-                 number_parser.dart          # locale-aware forgiving parse (F3)
-                 number_formatter.dart       # precision (F11), wraps intl NumberFormat
+                 unit_input_splitter.dart    # "5 km" → number via LocaleNumberParser + suffix → unit match (F3)
                  mixed_unit_formatter.dart   # ft+in, lb+oz with carry (F10)
                  unit_search.dart            # normalize, rank (F5); pure Dart, labels injected
-                 regional_defaults.dart      # F13 table
+                 regional_defaults.dart      # F13: RegionDefaults system → default pair per category
   data/
     catalog/units_catalog.dart               # const list (moved from lib/src/conversion)
     repositories/ unit_catalog_repository.dart, favorites_repository.dart,
                   recents_repository.dart, converter_state_repository.dart, units_settings_repository.dart
+    codecs/       precision_codec.dart       # PrefCodec<DigitPrecision>: "auto" | "fixed:2"
+    services/     region_source.dart         # interface; impl reads PlatformDispatcher.instance.locale (F13)
   ui/
     core/  unit_labels.dart                  # UnitLabels impl over AppLocalizations (names + aliases)
     converter/ view_models/converter_view_model.dart, widgets/...
     unit_picker/ view_models/unit_picker_view_model.dart, widgets/...
     all_units/ widgets/all_units_sheet.dart   # uses ConverterViewModel; no own VM
-testing/fakes/  fake_unit_catalog_repository.dart, fake_favorites_repository.dart, ...
+testing/fakes/  fake_unit_catalog_repository.dart, fake_favorites_repository.dart, fake_region_source.dart, ...
 ```
 
 - **Domain is pure Dart.** `UnitConverter` is a sealed class: `Affine(factor, offset)` (all existing units) and
@@ -188,22 +196,29 @@ testing/fakes/  fake_unit_catalog_repository.dart, fake_favorites_repository.dar
   - `ConverterViewModel`: state (category, from, to, raw text, parsed value, result text, mixed line, isFavorite,
     chips); commands `setText`, `swap`, `pickFrom`, `pickTo`, `toggleFavorite` (Command1, can fail on write),
     `applyPair`, `copyResult` (Command0 → `ClipboardService`), `removeChip` with undo token; debounced
-    `ConverterStateRepository.save` (300 ms, and on `AppLifecycleState.paused`).
+    `ConverterStateRepository.save` (300 ms, and on `AppLifecycleState.paused`). Constructed with `Clock`
+    (`serenity_time`; debounce through `Clock.timer`, never `Timer(` directly). VM tests: save fires after 300 ms
+    of fake time; `onPaused()` before the debounce fires flushes immediately.
   - `UnitPickerViewModel`: query, scope (category/all), results.
-- **Repositories** (all on `KeyValueStore`, setters return `Future<Result<void>>`):
+- **Repositories** (all through core `PrefKey<T>` on `KeyValueStore`; writes return `Future<Result<void>>`; each
+  key covered by `serenity_test` `expectPrefKeyContract`):
   `UnitCatalogRepository` (const catalog; `byId` returns `Result`, unknown id → `Error`, never throws),
   `FavoritesRepository`, `RecentsRepository` (cap 6, dedupe, exclude favorites), `ConverterStateRepository`,
-  `UnitsSettingsRepository` (precision, rememberRecents).
-- **Services:** none app-specific. Uses core `ClipboardService` (new, §8.5) and `Haptics`.
+  `UnitsSettingsRepository` (precision as `DigitPrecision`, rememberRecents).
+- **Services:** `RegionSource` (F13, a seam so tests can fake the region). Uses core `ClipboardService` and
+  `Haptics`.
 
 ### 8.2 Shared packages and design-system components used
 
 - `serenity_core`: `SerenityShell`, `SettingsScreen.build`, About/Licences/Diagnostics, `KeyValueStore`, `Result`,
-  `Command0/1`, `ViewModelHost`, `AppScope`, `Log`, `installErrorHandlers`, `Haptics`, `SupporterStore`,
-  `SupportPromptPolicy`, `SupportCard`, `StoreLinks`, `CoreLocalizations`.
+  `Command0/1`, `ViewModelHost`, `AppScope`, `Log`, `installErrorHandlers`, `Haptics`, `PrefKey`, `SupporterStore`,
+  `SupportPromptPolicy`, `SupportPromptSlot`, `StoreLinks`, `CoreLocalizations`.
+- `serenity_text`: `LocaleNumberParser`, `SignificantFormatter` + `DigitPrecision`, `foldForSearch`,
+  `RegionDefaults`; `serenity_time`: `Clock`.
 - `serenity_ui` W1: `SerenityScaffold`, `SerenityButton`, `SerenityIconButton`, `SerenityListTile`, `SettingsRow`,
   `SectionHeader`, `NumberField`, `SerenitySearchField`, `SerenitySheet`, `SerenityToast` (Undo), `EmptyState`,
-  `InlineTip`, `CopyableValue`, `SupportCard`; W2: `BigReadout` (pulled forward, §8.5).
+  `InlineTip`, `CopyableValue`, `SerenityChip`, `BigReadout`, `SupportCard` (presentational; core's slot decides
+  when it shows).
 - `serenity_test` (goldens, a11y), `serenity_tool` (check, sync, store, icons).
 
 ### 8.3 Data model and migrations
@@ -213,16 +228,19 @@ prefixed, JSON strings of ids only):
 
 | Key | Value | Corrupt/missing → |
 | --- | --- | --- |
-| `units.state.v1` | `{"c":"length","f":"metre","t":"foot","v":"1,5"}` (raw text, so locale and partial input survive) | regional default pair, value "1" |
-| `units.favorites.v1` | `["psi>bar","usCup>millilitre"]` | empty list; unknown ids dropped and logged |
-| `units.recents.v1` | same shape, max 6 | empty |
-| `units.precision.v1` | `"auto"` or `"fixed:2"` | auto |
-| `units.rememberRecents.v1` | bool | true |
+| `units.v1.state` | `{"c":"length","f":"metre","t":"foot","v":"1,5"}` (raw text, so locale and partial input survive) | regional default pair, value "1" |
+| `units.v1.favorites` | `["psi>bar","usCup>millilitre"]` | empty list; unknown ids dropped and logged |
+| `units.v1.recents` | same shape, max 6 | empty |
+| `units.v1.precision` | `"auto"` or `"fixed:2"` (`precision_codec`) | auto |
+| `units.v1.rememberRecents` | bool | true |
 
-Catalog ids are a public contract once 1.0 ships: never renamed; a removed unit keeps a tombstone id mapped to its
-successor (`UnitCatalogRepository.resolveLegacy`). Export/import (D24): **N/A with reason** — favorites and recents
-are a convenience list re-creatable in seconds; Auto Backup covers them. (If the maintainer disagrees, core's
-`ExportService` makes it one PR.)
+Each is a `PrefKey<T>` (names `<app>.v1.<name>`, round-1 decision 12): corrupt or missing → the fallback above
+plus `Log.warn`.
+
+Catalog ids are a public contract once 1.0 ships: never renamed. No unit is removed in 1.0, so there is no
+legacy-id map yet; the first PR that removes a unit adds the map and its test. Export/import (D24): proposed
+**N/A** (favorites and recents are a convenience list re-creatable in seconds; Auto Backup covers them), recorded
+as maintainer question Q5 and cited by ADR 0004.
 
 ### 8.4 Catalog changes (F12, F13)
 
@@ -236,8 +254,11 @@ are a convenience list re-creatable in seconds; Auto Backup covers them. (If the
   (0.354006189). Brazil uses km/L; the US mpg; Europe L/100 km.
 - Every factor cites its definition source in a comment (NIST SP 811 / BIPM SI brochure) **(verify each in UNT-6)**.
 - **Regional defaults** (`regional_defaults.dart`): US, LR, MM use customary as the from unit; GB uses mi, mph,
-  st, pt (imperial) where applicable; everyone else metric→customary partner. Region read once from the platform
-  locale; F2's saved state always wins.
+  st, pt (imperial) where applicable; everyone else metric→customary partner. The region comes from
+  `RegionSource` (impl reads `PlatformDispatcher.instance.locale`; fake in tests); region → measurement system
+  (metric / US customary / UK mixed) comes from `serenity_text` `RegionDefaults`, the one table steps, water and
+  pdf-tools will also use (SE X9); units only maps the system to a pair per category. F2's saved state always
+  wins.
 
 ### 8.5 New shared pieces (go to `kit`, not the app)
 
@@ -245,9 +266,10 @@ are a convenience list re-creatable in seconds; Auto Backup covers them. (If the
 | --- | --- | --- |
 | `ClipboardService` (`copy(String) → Result<void>`, fake in testing.dart) | `serenity_core` | units, qr, bill-split, level (copy reading), sound-meter (copy summary) all copy; tests need a seam |
 | `SerenityChip` (selectable/removable, menu on long-press with tap alternative) | `serenity_ui` W1 | units chips now; qr history filters, bill-split people later (W9's `QuickAddChips`/`PersonChip` build on it) |
-| `BigReadout` pulled from W2 into W1 | `serenity_ui` | units' result is the first big tabular readout |
-| `LocaleNumberParser` (forgiving parse, F3) | `serenity_text` (PLATFORM round 2) | bill-split `MoneyField`, interval-timer durations, level manual angles, compass manual declination all parse user numbers; one tested parser |
-| `SignificantFormatter` (auto precision, F11) | `serenity_text` (PLATFORM round 2) | sound-meter, level, compass readouts format with fixed decimals; same wrapper over `intl` |
+| `BigReadout` (W1, with PLATFORM's standard announce behaviour) | `serenity_ui` | units' result is the first big tabular readout |
+| `LocaleNumberParser` (forgiving parse, F3), returning `ignoredSuffix` for trailing text | `serenity_text` (PLATFORM round 2) | bill-split `MoneyField`, interval-timer durations, level manual angles, compass manual declination all parse user numbers; one tested parser |
+| `SignificantFormatter` + `DigitPrecision` (auto precision, F11) | `serenity_text` (PLATFORM round 2) | sound-meter, level, compass readouts format with fixed decimals; same wrapper over `intl` |
+| `RegionDefaults` (region → metric / US / UK system) | `serenity_text` | units first; steps, water, pdf-tools next (SE X9) |
 
 `UnitSearch`'s accent folding (`foldForSearch`) also goes to `serenity_text` (qr history search, habits, meds
 names will search).
@@ -257,12 +279,11 @@ names will search).
 Units does not implement prompt logic. It provides only:
 - `SupportPromptPolicy.isIdle` hook: `true` when the converter is on screen, no field focused, keyboard closed,
   ≥2 s since the result last changed, no sheet open.
-- A slot under the result where core's `SupportCard` renders.
+- A `SupportPromptSlot` in the normal layout flow below the result, never over it (UX-02).
 
-Wording, trigger thresholds and form (card vs sheet) live in core and follow whatever the maintainer decides on
-ANTI-FEATURES' six fixes (PLATFORM §7.5), so a decision changes one kit release, not units. Until the decision,
-the kit's default is the PLATFORM §7.5 rule set; the units integration test covers both "card" and "sheet"
-presenters through core's fake.
+Wording, trigger thresholds and form live in core: the six ANTI-FEATURES fixes as the platform default (round-1
+decision 3, a non-blocking card shown in one session only, also put to the maintainer), so a different answer
+changes one kit release, not units. There is no sheet presenter.
 
 ### 8.7 Third-party packages
 
@@ -279,13 +300,13 @@ packages (in_app_purchase brings the Play Billing Library, pre-approved in ENGIN
 | Strict l10n | `l10n.yaml` per ENGINEERING §10 (managed file), `@` descriptions on every key incl. 95 unit names and aliases, untranslated keys fail CI | G12 |
 | Coverage | domain/data/VMs 100%, app ≥95%, l10n excluded | G10 |
 | Goldens | converter (normal, invalid, mixed line, chips, support card), picker, search, all units, settings × 8 variants + tablet; RTL golden of the converter via pseudo-RTL (D33) | G15, B11 |
-| Integration tests | one per AC in `docs/PRODUCT.md` (F1–F17), Android emulator, screenshots per locale feed `store/screenshots/` | G17, B12 |
+| Integration tests | one per AC in `docs/PRODUCT.md` (F1–F17), Android emulator, each written in the UNT item that implements the AC; UNT-17 adds screenshots per locale for `store/screenshots/` and the pseudo-locale run | G17, B12 |
 | Size budget | `size_budget_kb.apk_arm64` = first measured release arm64 APK + 10% (set in UNT-12); estimate 8–9 MB **(measure)** | G18, B13 |
 | Release permissions = `serenity.yaml` | aapt2 diff in `build-android.yml` | G20 |
 | Privacy manifest | §7 | G21 |
 | `serenity.yaml` | §1 | G28 |
 | CHANGELOG | Keep a Changelog, `[Unreleased]` line per feat/fix | G25 |
-| ADRs | 0001 record decisions; 0002 sealed UnitConverter with reciprocal; 0003 raw-text state persistence; 0004 no export (D24 N/A) | G23 |
+| ADRs | 0001 record decisions; 0002 sealed UnitConverter with reciprocal; 0003 raw-text state persistence; 0004 no export (D24, Q5's answer) | G23 |
 | AGENTS.md | managed shared part + units section; CLAUDE.md = `@AGENTS.md` | G24 |
 | Cold start ≤1.0 s, frames | measured per release in `docs/perf.md`; search uses a precomputed folded index (built once per locale, ~100 entries) | D06, D09 |
 | Pseudo-locale | en-XA/ar-XB run in integration test, +40% text no clip | D33 |
@@ -311,33 +332,36 @@ width ≥ 600 dp and height < 480 dp (keyboard + result both visible). No two-pa
 - **Store review 4.2 (minimum functionality)** for a simple converter on iOS: mitigated by search, favorites,
   mixed results and 12 categories; the iOS Calculator already converts, so the listing must lead with the
   differences (§3).
-- **Kit dependency:** units 1.0 waits on PLT-1…PLT-16. If the maintainer delays creating `kit` (PLT-1), units can't
-  move. Fallback in Q1.
-- **Supporter decision pending:** handled by §8.6; no rework either way.
+- **Kit dependency:** units 1.0 waits on PLT-1…PLT-16. The test APK the maintainer asked for ships earlier from
+  today's repos (PLT-3a, round-1 decision 9), so nothing waits on the kit for testing.
+- **Supporter rules:** set by round-1 decision 3 (also a maintainer question); a different answer changes core
+  only (§8.6).
 
 ## 10. Plan items
 
-Order respects PLATFORM §8 (PLT items land first where noted). Each is one PR, ≤ ~400 hand-written lines.
+Order respects PLATFORM §8 (PLT items land first where noted). Each is one PR, ≤ ~400 hand-written lines. Every
+item adds its strings in en, pt and es in the same PR (round-1 decision 6) and writes the integration tests for the
+ACs it implements; it's done when those are green in CI. The emulator workflow (PLT-16c) lands before UNT-3.
 
 | Id | Item | Done when | Needs |
 | --- | --- | --- | --- |
 | UNT-1 | Move to kit deps (PLT-5 does the pubspec); Flutter 3.50.4 pin; `serenity.yaml`; managed files via sync; `intl` caret | `serenity_tool check` green; app builds | PLT-5 |
 | UNT-2 | Layout per §8.1: move engine to `domain/` + `data/catalog`, `UnitCatalogRepository` with `Result`, sealed `UnitConverter` (Affine only yet) | engine + repo 100%; old tests pass moved | PLT-8 |
-| UNT-3 | `ConverterViewModel` + `ConverterStateRepository` (F2); screen becomes a view; fakes in `testing/fakes` | screen has no parse/convert/format calls; VM 100%; F2 AC passes | UNT-2, PLT-9 |
-| UNT-4 | Adopt `serenity_text` `LocaleNumberParser` (built in kit by PLT-10) in units (F3) with "Read as" hint | parser table test (≥40 cases, en/pt/es) green in kit; bug "1,000"→1 fixed in units | PLT-10 |
+| UNT-3 | `ConverterViewModel` (with `Clock`) + `ConverterStateRepository` on `PrefKey` (F2); screen becomes a view; fakes in `testing/fakes` | screen has no parse/convert/format calls; VM 100%; F2 AC passes with `relaunch` | UNT-2, PLT-9, PLT-16c |
+| UNT-4 | Adopt `serenity_text` `LocaleNumberParser` (built in kit by PLT-10) in units (F3) with "Read as" hint; `UnitInputSplitter` (suffix → unit switch, "ignored" hint) | parser table test (≥40 cases, en/pt/es) green in kit; splitter table (km, kmh, oz ambiguity, none); bug "1,000"→1 fixed in units | PLT-10 |
 | UNT-5 | Strict l10n: managed `l10n.yaml`, `@` descriptions for every key, aliases keys, `app_en_US.arb` spellings | CI fails on a removed pt key (tested in a scratch commit) | UNT-1 |
 | UNT-6 | Catalog 1.0: new units + pressure, energy, power (Affine), each factor cited; names + aliases en/pt/es | catalog test: round-trip, known values, every id named | UNT-2, UNT-5 |
 | UNT-7 | Fuel economy with `Reciprocal` converter + zero handling | tests incl. 0 L/100 km error; ADR 0002 | UNT-6 |
-| UNT-8 | `SignificantFormatter` (`serenity_text`, PLT-10) + Precision setting (F11) + `UnitsSettingsRepository` | F11 AC | UNT-3, PLT-10 |
+| UNT-8 | `SignificantFormatter` + `DigitPrecision` (`serenity_text`, PLT-10) + Precision setting (F11) + `UnitsSettingsRepository` with `precision_codec` | F11 AC | UNT-3, PLT-10 |
 | UNT-9 | New converter layout (§6.1): category sheet, Swap icon button, `BigReadout` + `CopyableValue` via core `ClipboardService` (F1, F4, F8), toast | goldens ×8 + tablet; F1/F4/F8 ACs | PLT-12 (W1 + BigReadout + SerenityChip), UNT-8 |
 | UNT-10 | `foldForSearch` (`serenity_text`, PLT-10) + `UnitSearch` + search UI on home and in picker (F5) | search tests in en/pt/es; F5 AC | UNT-6, UNT-9 |
-| UNT-11 | Favorites + recents repositories and chips row (F6, F7) with Undo | F6/F7 ACs; restart test | UNT-9, PLT-12 |
+| UNT-11 | Favorites + recents repositories and chips row (`Wrap` + "More" sheet) (F6, F7) with Undo | F6/F7 ACs; `relaunch` test; 2× text golden of the row | UNT-9, PLT-12 |
 | UNT-12 | All units sheet (F9) + mixed results (F10) | F9/F10 ACs; carry test (11.96 in → 1 ft 0 in) | UNT-9 |
-| UNT-13 | Regional defaults (F13) | F13 AC with fake locale US / BR / GB | UNT-6 |
-| UNT-14 | Settings via core shell (F14), Help with tips, inline tip (F17) | F14/F17 ACs; ≤12 rows | PLT-13, UNT-9 |
-| UNT-15 | Supporter wiring (F15): `isIdle` hook, card slot, both presenters tested | F15 AC with fake clock/store | PLT-13 |
+| UNT-13 | `RegionSource` + regional defaults on `RegionDefaults` (F13) | F13 AC with fake region US / BR / GB | UNT-6, PLT-10 |
+| UNT-14 | Settings via core shell (F14), Help with tips, inline tip (F17) | F14/F17 ACs; 7 rows | PLT-13, UNT-9 |
+| UNT-15 | Supporter wiring (F15): `isIdle` hook, `SupportPromptSlot` below the result | F15 AC with fake clock/store, incl. "ignored in one session = No thanks" | PLT-13 |
 | UNT-16 | Screen goldens for all screens and states; pseudo-locale + RTL golden (B11, D33) | goldens committed, CI compares | PLT-11, UNT-14 |
-| UNT-17 | Integration tests: one per AC F1–F17, screenshots per locale (B12) | `integration-test.yml` green on emulator | PLT-16 |
+| UNT-17 | Screenshots per locale + pseudo-locale run (B12; AC tests already live in each item) | `integration-test.yml` green on emulator; screenshots committed | PLT-16 |
 | UNT-18 | Icon (adaptive + monochrome, iOS light/dark/tinted) from SVG (B9) + localized app name check (B8) | icons in both builds; pt build label "Unidades" | PLT-14 |
 | UNT-19 | `PrivacyInfo.xcprivacy`, store listing `store/listing.yaml` en/pt/es (B14), `docs/store-answers.md` (B15), `docs/perf.md`, `docs/a11y.md` | `serenity_tool store` length checks green | PLT-16 |
 | UNT-20 | Size budget set from first measured APK (B13) + DELIGHT release checklist run (D01–D46, each ✅ or N/A + reason) | budget in `serenity.yaml`; checklist in the RC PR | PLT-16 |
@@ -350,8 +374,8 @@ Order respects PLATFORM §8 (PLT items land first where noted). Each is one PR, 
 | B1 KeyValueStore | **Changed** (moved to kit, `SharedPreferencesWithCache`, `Result` setters) | PLT-9 |
 | B2 Settings building blocks | **Changed** (kit core shell) | PLT-13 |
 | B3 SupporterPurchase | **Changed** (renamed `SupporterStore`, kit) | PLT-13 |
-| B4 SupportNotice modal | **Changed** (non-blocking `SupportCard` by default; sheet presenter kept as an option pending the maintainer) | PLT-13, UNT-15 |
-| B5 Unit search | **Changed** (all categories, aliases, accent folding in core) | UNT-10 |
+| B4 SupportNotice modal | **Changed** (non-blocking `SupportCard` only, round-1 decision 3) | PLT-13, UNT-15 |
+| B5 Unit search | **Changed** (all categories, aliases, accent folding in `serenity_text`) | UNT-10 |
 | B6 Favorites and recents | **Changed** (pairs, not single units; recents capped, can be turned off) | UNT-11 |
 | B7 Settings + support notice | **Changed** (policy rules, idle hook; no plain 10-minute timer) | UNT-14, UNT-15 |
 | B8 Localized app name | **Kept** (generated by sync) | UNT-18 |
@@ -377,7 +401,7 @@ Order respects PLATFORM §8 (PLT items land first where noted). Each is one PR, 
 | Search, favorites, recents | none | F5, F6, F7 |
 | Copy | Button "Copy result", label flips to "Copied" | Tap the result (`CopyableValue`), toast + haptic, "Copy with unit" option |
 | Swap | Full-width secondary button | Labelled icon button between the units; announced |
-| Live region | Announces on every keystroke | Debounced to the settled value |
+| Live region | Announces on every keystroke | `BigReadout` standard; settled value only |
 | Strings | British spellings for all English | en-US spellings via `app_en_US.arb` |
 | Settings, About, supporter | none | Core shell; policy-driven `SupportCard` |
 | Dependencies | `serenity_ui` pinned alone at a design-system SHA; `intl: any`; `sdk: ^3.8.0`; CI on `channel: stable` | Kit SHA for every `serenity_*`; `intl` from the kit lock; Flutter 3.50.4; reusable workflows |
@@ -387,9 +411,8 @@ Order respects PLATFORM §8 (PLT items land first where noted). Each is one PR, 
 
 ## 12. Questions for the maintainer
 
-1. **If `kit` isn't created soon, may units 1.0 ship on the old two-repo pins (design-system + app-core at matched
-   SHAs) and migrate later?** Recommended: no; create `kit` first (one command, PLATFORM §10). Migrating a shipped
-   app later costs more than waiting a night.
+1. ~~If `kit` isn't created soon, may units 1.0 ship on the old two-repo pins?~~ Withdrawn: round-1 decision 9
+   ships the test APK from today's repos (PLT-3a); 1.0 itself is built on the kit.
 2. **Ship 1.0 in en/pt/es only and add fr, de, it, ja, ar in 1.1?** Recommended: yes. Machine translation of 95
    unit names and aliases without a native reviewer risks wrong terms; pseudo-locale and RTL goldens in 1.0 still
    catch layout problems.
@@ -397,3 +420,6 @@ Order respects PLATFORM §8 (PLT items land first where noted). Each is one PR, 
    fine for children, but the programme adds review requirements for no user benefit here.
 4. **Keep currency out of units entirely (no manual-rate mode)?** Recommended: yes, keeps the "no network, no
    stale numbers" promise simple.
+5. **Don't offer export/import for favorites and recents (Auto Backup covers them)?** Recommended: yes. They're a
+   convenience list re-creatable in seconds; ADR 0004 cites this answer (D24, ENGINEERING §9). If no, core's
+   `ExportService` makes it one PR.

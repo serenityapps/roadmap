@@ -1,8 +1,10 @@
 # interval-timer: Interval, HIIT and Tabata timer
 
-Status: draft v1, 2026-12-25, spec writer. Follows `specs/_BRIEF.md` format and `specs/PLATFORM.md` (package names,
-version set, design-system waves). This spec is the **first user of the shared timer engine and the cue-scheduling
-parts of `serenity_audio`**, so it defines them (§8.3). focus-timer, metronome and white-noise reuse them.
+Status: draft v2, 2026-12-25, spec writer. Round-1 review findings resolved (log:
+`reviews/round1/resolution-audio.md`); cross-app decisions from `reviews/round1/DECISIONS-round1.md` applied. Follows
+`specs/_BRIEF.md` format and `specs/PLATFORM.md` (package names, version set, design-system waves). This spec is the
+**first user of the shared timer engine, the cue-scheduling parts of `serenity_audio` and `AudibleSession`**, so it
+records what they must do (§8.3); PLATFORM owns their final APIs. focus-timer, metronome and white-noise reuse them.
 
 ## 1. Summary
 
@@ -46,8 +48,11 @@ engine's music-mix level (F9), and every feature free.
 
 ## 4. Feature list v1.0
 
-ACs are written so an `integration_test` can check them with `FakeAudioEngine`/`FakeClock` injected through
-`AppDependencies` (cue assertions read the fake's scheduled-play log) unless marked *device*.
+ACs are written so an `integration_test` can check them with `FakeAudioEngineFactory` (its engines record a
+scheduled-play log), `FakeAudibleSession`, `FakeClock` and an in-memory `DatabaseOpener` injected through
+`AppDependencies` (DECISIONS-round1 #7), unless marked *device*. "Relaunch" means `serenity_test` `relaunch()`
+(unmount, dispose dependencies, reopen stores from the same test directory, advance `FakeClock`); real process death
+is the manual "Don't keep activities" row of the release checklist.
 
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
@@ -57,23 +62,23 @@ ACs are written so an `integration_test` can check them with `FakeAudioEngine`/`
 | F4 | **Custom** builder: ordered intervals (name, work/rest/other kind, duration), one repeat level (block × N with optional rest between repeats), optional prep and cool-down | A custom workout of 2 blocks (3 × [40 s work, 20 s rest]) + 5 min cool-down compiles to the exact segment list and total | 1.0 |
 | F5 | **Run screen**: phase name + colour, giant remaining time, round "3/8", next phase preview, total remaining, progress ring | Each segment change updates phase label, colour token and round text within one frame of the boundary on FakeClock | MVP |
 | F6 | **Compiler rules**: no trailing rest after the final work interval; sets insert "rest between sets"; zero-length phases are dropped | Compiler unit tests cover each rule; Tabata 8 rounds ends on work, not rest | MVP |
-| F7 | **Transport**: pause/resume, skip to next phase, back to start of phase (or previous if <2 s in), stop with confirm-by-undo | Skip during work moves to the following rest; Stop shows a toast with Undo for 5 s that restores the exact position | MVP |
-| F8 | **Beep cues**: 3-2-1 countdown before each phase change, distinct start-of-work and start-of-rest sounds, end-of-workout sound; per-cue on/off | With FakeAudioEngine, a 20 s work segment schedules countdown beeps at 17, 18, 19 s and the rest sound at 20 s, each within ±1 ms of engine time | MVP |
-| F9 | **Cue volume** independent of media volume (app slider 0–100%), with a test-sound button | Slider change alters the volume of the next scheduled cue; test button plays the work cue once | MVP |
-| F10 | **Background and lock screen**: cues keep playing with the screen off or the app in background; lock-screen/notification shows phase, time left, Pause/Skip | *device*: 20-minute workout with screen locked plays every cue on the reference Android phone and iPhone (logged in `docs/perf.md`); integration test asserts `BackgroundPlayback.start` with phase info and Pause/Skip controls | MVP |
+| F7 | **Transport**: pause/resume, skip to next phase, back to start of phase (or previous if <2 s in), stop with confirm-by-undo | Skip during work moves to the following rest; Stop shows a `SerenityToast` with Undo (platform accessible timeout; stays until acted on while a screen reader is on, DECISIONS-round1 #4) that restores the exact position | MVP |
+| F8 | **Beep cues**: distinct start-of-work, start-of-rest and end-of-workout sounds (always on while cue volume > 0); 3-2-1 countdown beeps before each phase change (one switch, default on) | With FakeAudioEngine, a 20 s work segment schedules countdown beeps at 17, 18, 19 s and the rest sound at 20 s, each within ±1 ms of engine time; with countdown off only the rest sound is scheduled | MVP |
+| F9 | **Cue volume** independent of media volume (app slider 0–100%), with a test-sound button; 0% means sounds off (see §5, no background without sound) | Slider change alters the volume of the next scheduled cue; test button plays the work cue once | MVP |
+| F10 | **Background and lock screen**: cues keep playing with the screen off or the app in background; lock-screen/notification shows phase, time left, Pause/Skip | *device*: 20-minute workout with screen locked plays every cue on the reference Android phone and iPhone (logged in `docs/perf.md`); integration test asserts `FakeAudibleSession.start` with phase info, controls {pause, play, next} and `keepAlive: true` | MVP |
 | F11 | **Mix with music**: cues play over other apps' audio; option "Lower music during cues" (Android; iOS if PLT-31 spike passes) | Default profile is mix-with-others; with the option on, each cue calls `duckOthersDuring(cue length + 150 ms)` | 1.0 |
-| F12 | **Voice cues** (device text-to-speech, pre-rendered at workout start): "Work", "Rest", "Get ready", "Round N of M", "Halfway", "Last round", "Done", localized | With FakeSpeechRenderer, starting a Tabata renders the phrase set once and schedules "Rest" at each rest boundary; with no TTS engine available the voice switch shows "No voice installed on this phone" and beeps continue | 1.0 |
+| F12 | **Voice cues** (device text-to-speech, pre-rendered when Start is tapped): "Work", "Rest", "Get ready", "Round N of M", "Halfway", "Last round", "Done", localized | With FakeSpeechRenderer, starting a Tabata renders the phrase set once and schedules "Rest" at each rest boundary. With a 1 s fake render delay and no prep segment, Start shows a spinner, the run begins when rendering ends (≤2 s; Cancel starts with beeps only) and the first phrase is still scheduled at 0:00. `availability(appLocale)` = `noEngine` → Voice row reads "No voice installed on this phone. Beeps will play."; = `noVoiceForLocale` → "No Portuguese voice on this phone. Beeps will play." (language name localized); in both cases voice cues stay off and beeps continue | 1.0 |
 | F13 | **Halfway and last-round cues** (optional, off by default) | With halfway on, a 40 s segment schedules the halfway cue at 20 s | 1.0 |
-| F14 | **Saved workouts**: save, rename, duplicate, reorder, delete with Undo; Home lists them, last used first by default | Save → kill app → relaunch shows the workout with identical segments; delete shows Undo 5 s | MVP (save/delete), 1.0 (reorder, duplicate) |
+| F14 | **Saved workouts**: save, rename, duplicate, reorder, delete with Undo; Home lists them, last used first by default | Save → relaunch shows the workout with identical segments; delete shows an Undo toast (DECISIONS-round1 #4) | MVP (save/delete), 1.0 (reorder, duplicate) |
 | F15 | **Quick cards** on Home for Tabata, EMOM, AMRAP, Custom that open the form prefilled with last-used values | Tap Tabata card → form shows last-used Tabata values | MVP |
 | F16 | **Keep screen on** during a run (setting, default on) | `ScreenAwake` is held from Start until stop or finish (also while paused) and released after; with the setting off it is never held | MVP |
-| F17 | **Process-death safe**: an interrupted run restores to the right phase and time, paused, after the app is killed | Kill during round 3 at 0:12 left → relaunch shows Run screen paused at round 3, 0:12 ± 1 s (wall-clock based restore) | MVP |
-| F18 | **Interruptions**: incoming call or another app taking audio focus pauses the run with "Paused: call"; unplugging headphones does not pause | FakeAudioEngine emits `interruption(began)` → state Paused with reason; `becomingNoisy` → still running | 1.0 |
+| F17 | **Process-death safe**: an interrupted run restores to the right phase and time, paused, after the app is killed | Relaunch during round 3 at 0:12 left → Run screen paused at round 3, 0:12 ± 1 s (wall-clock based restore); the snapshot lives in the session store (not in backups, dropped after 1 h), so a restore onto a new phone, or a relaunch more than an hour later, opens on Home | MVP |
+| F18 | **Interruptions**: incoming call or another app taking audio focus pauses the run with "Paused: call"; unplugging headphones does not pause | `FakeAudibleSession` emits `interrupted` → state Paused with reason; `becomingNoisy` → still running | 1.0 |
 | F19 | **End summary**: total time, rounds (AMRAP count), "Again" and "Done" | After finish, summary shows total elapsed; "Again" restarts the same workout | MVP |
 | F20 | **Landscape and big-display mode**: run screen reflows to digits filling ≥60% of the short side | Golden at landscape phone and tablet sizes | 1.0 |
-| F21 | **Screen reader**: phase changes announced as a live region; tapping the time reads "12 seconds left in Work, round 3 of 8"; no per-second announcements | a11y test: semantics live region updates only at segment change | MVP |
-| F22 | **Export/import** of saved workouts (core `ExportEnvelope`, JSON) | Export → wipe → import restores the same workouts; a file from a newer schema shows "Update the app to import this file" | 1.0 |
-| F23 | **Vibration on phase change** while the app is visible (setting, default on) | `Haptics.warning()` called at each boundary when foregrounded and the switch is on | 1.0 |
+| F21 | **Screen reader**: phase changes announced as a live region (the phase label only; the time readout is a plain focusable value, never a live region, PLATFORM `BigReadout`/`TimerReadout` rule); focusing the time reads "12 seconds left in Work, round 3 of 8"; no per-second announcements | a11y test: semantics live region updates only at segment change; the readout node has no live-region flag | MVP |
+| F22 | **Export/import** of saved workouts (core `ExportEnvelope`, JSON) via the single "Back up workouts" row (sheet with Export / Import); import validates value ranges (§8.6) before the preview | Export → wipe → import restores the same workouts; a file from a newer schema shows "Update the app to import this file"; fuzz cases `repeat: 0`, `repeat: 100000`, negative seconds, 10 000 intervals are rejected with "This file has values the app can't use" and nothing is replaced | 1.0 |
+| F23 | **Haptic on phase change** while the app is visible; follows the core Haptics switch (no app switch, DECISIONS-round1 / UX-04) | `Haptics.tick()` at each boundary and `Haptics.success()` at workout end when foregrounded and core Haptics is on; never in background | 1.0 |
 
 Defaults come from the device (D03): 12/24 h not used; durations always `m:ss`; numbers via `intl`.
 
@@ -88,20 +93,21 @@ home-screen widget, iOS Live Activity (needs a widget extension, PLATFORM Q4), h
 - No streaks, badges or workout reminders (ANTI-FEATURES 24, 25).
 - No sound before the user presses Start (ANTI-FEATURES 26); the test-sound button is user-triggered.
 - No supporter card during a run or on the summary screen; only on Home after the summary is dismissed and the app
-  is idle (ANTI-FEATURES 13, PLATFORM §7.5 `isIdle` = no run active and Home shown ≥2 s).
-- No silent-audio trick when cues are off: if every sound cue is off, background running is not offered; the run
-  screen says "Sounds are off, so the timer needs the screen on" and keeps the screen awake.
+  is idle (ANTI-FEATURES 13, PLATFORM §7.5 rules per DECISIONS-round1 #3; `isIdle` = no run active (none paused
+  either) and Home shown ≥2 s; slot: below the last-used card's Start button, in the layout flow).
+- No silent-audio trick when cues are off: if cue volume is 0% (or every cue is otherwise silent), background running
+  is not offered; the run screen says "Sounds are off, so the timer needs the screen on" and keeps the screen awake.
 
 ## 6. Screens
 
 | Screen | Main elements | States |
 | --- | --- | --- |
-| **Home** | Last-used workout card (name, structure summary "8 × 20 s / 10 s", total, primary **Start**); quick cards Tabata · EMOM · AMRAP · Custom (`SerenityListTile` grid); "Saved" list; Settings icon | Empty saved list: `EmptyState` "Save a workout to find it here" + "New custom workout"; first launch shows default Tabata as last-used so Start works at once (D01) |
+| **Home** | Last-used workout card (name, structure summary "8 × 20 s / 10 s", total, primary **Start**); quick cards Tabata · EMOM · AMRAP · Custom (`SerenityListTile` grid); "Saved" list; Settings gear at the trailing end of the app bar (no bottom navigation: one content screen) | Empty saved list: `EmptyState` "Save a workout to find it here" + "New custom workout"; first launch shows default Tabata as last-used so Start works at once (D01) |
 | **Workout form** (Tabata / EMOM / AMRAP) | `DurationPicker` and `Stepper` rows per field; live total; Start (primary); Save (secondary) | Invalid (e.g. 0 rounds): inline error under the field, Start disabled with reason; unsaved changes kept on rotation/process death |
 | **Custom builder** | Name field; `ReorderList` of interval rows (kind swatch + name + duration) with move up/down buttons; block header "Repeat ×N" with `Stepper`; Add interval; total; Save (primary), Start | Empty: one default "Work 0:30" row; delete row → Undo toast |
 | **Run** | `TimerRing` with `TimerReadout` (giant `m:ss`), phase label (Work/Rest/Get ready/Cool down/custom name) on phase colour, round "3/8", "Next: Rest 0:10", total left; `TransportControls` (back, pause/resume primary, skip, stop); AMRAP: large "+1 round" button and count | Paused (dimmed ring + "Paused" label + reason if interrupted); Sounds-off notice; landscape layout; restore-after-kill shows Paused with "Resumed where you left off" inline tip |
 | **Summary** | Workout name, total time, rounds/sets done, AMRAP rounds; Again (primary), Done | — |
-| **Settings** (core `SettingsScreen` + app section) | App section: Cue volume (`VolumeSlider` + Test), Beeps (countdown 3-2-1, work, rest, finish switches), Voice (switch + voice row showing device voice name), Halfway cue, Last-round cue, Lower music during cues (Android only unless spike passes), Vibrate on phase change, Keep screen on; core sections (Appearance, Haptics, Support/Rate/Restore, Help, About, Licences, Privacy, Diagnostics), Export/Import workouts | Voice unavailable: row disabled with "No voice installed on this phone" + Help text; ≤12 items in the app section (D15) |
+| **Settings** (core `SettingsScreen` + app rows) | 6 app rows: **Cue volume** (`VolumeSlider` + Test); **Countdown beeps**; **Voice cues** (switch; sub-rows Halfway and Last round, shown when on; voice name as subtitle); **Lower music during cues** (Android only unless the PLT-31 spike passes); **Keep screen on**; **Back up workouts** (sheet: Export / Import). Core adds Appearance, Haptics, Support and rate, Help and about (DECISIONS-round1 #1), so the screen has 10 rows (D15 ≤12) | Voice unavailable: row disabled with the F12 reason + Help text |
 
 All screens: light/dark/high-contrast, 2× text, RTL goldens; one primary action per screen (D12).
 
@@ -109,12 +115,13 @@ All screens: light/dark/high-contrast, 2× text, RTL goldens; one primary action
 
 | Permission | Why | When | If refused / absent |
 | --- | --- | --- | --- |
-| Android `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK` (install-time) | Keep cues playing with the screen off (audio_service `mediaPlayback` FGS) | Service starts only when a run starts while visible | n/a (install-time) |
+| Android `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK` (install-time; derived by sync from `audio.background: true`, not listed in `serenity.yaml`) | Keep cues playing with the screen off (audio_service `mediaPlayback` FGS) | Service starts only when a run starts while visible | n/a (install-time) |
 | Android `POST_NOTIFICATIONS` | **Not requested.** Media-session notifications are exempt from the Android 13 notification permission ([Android docs](https://developer.android.com/develop/ui/views/notifications/notification-permission), "Media sessions … are exempt") | — | — |
 | Android `<queries>` for `android.intent.action.TTS_SERVICE` (manifest, not a permission) | Bind the device TTS engine for voice cues (package visibility, Android 11+) | — | No engine → voice off, beeps continue |
-| iOS `UIBackgroundModes: audio` | Cues while locked | — | — |
+| iOS `UIBackgroundModes: audio` (derived from `audio.background: true`) | Cues while locked | — | — |
 
-- `network: false`. No mic, no location, no health data, no contacts.
+- `network: false`. No mic, no location, no health data, no contacts. With no `NSMicrophoneUsageDescription`, sync
+  builds `audio_session` without its microphone code (PLATFORM ARC-13).
 - Store privacy: Play Data safety "No data collected, no data shared"; App Store "Data Not Collected";
   `PrivacyInfo.xcprivacy` from sync (UserDefaults CA92.1 via shared_preferences; file timestamp reason only if sqflite
   needs it, checked in PLT-33).
@@ -131,40 +138,47 @@ lib/
   domain/compiler/    workout_compiler.dart   Workout → Timeline (List<Segment>) + cue plan; pure Dart
   domain/cues/        cue_planner.dart        Segment list + CueSettings → List<PlannedCue>(offset, CueId, volume)
   data/services/      (none app-specific; uses kit services)
-  data/repositories/  workout_repository.dart (serenity_db), settings_repository.dart (KeyValueStore),
-                      run_session_repository.dart (snapshot of SegmentClock in KeyValueStore)
+  domain/use_cases/   workout_session.dart    SegmentClock + CuePlanner/CueScheduler + AudibleSession + snapshots;
+                                              held by AppDependencies so a run survives navigation; streams out,
+                                              RunViewModel only observes it (ENGINEERING §3 use case)
+  data/repositories/  workout_repository.dart (serenity_db), settings_repository.dart (PrefKey),
+                      run_session_repository.dart (PrefKey snapshot in the session store)
   ui/home/ ui/form/ ui/builder/ ui/run/ ui/summary/ ui/settings/   one ChangeNotifier VM each, Commands for save/delete/start
-  ui/run/run_controller.dart   orchestrates SegmentClock + CueScheduler + BackgroundPlayback + ScreenAwake (lives in
-                               AppDependencies so a run survives navigation; RunViewModel only observes it)
 ```
+Every class with time behaviour (session, refill, debounces) takes the injected `Clock`; no `Timer`/`DateTime.now()`
+outside `SystemClock`.
 
 - **WorkoutCompiler** (pure): Tabata/EMOM/AMRAP forms are thin builders producing the same `Workout` model; the
   compiler flattens blocks into `Segment(kind, label, duration, round, roundsTotal, set)`. 100% branch coverage,
   round-trip tests (compile → total equals sum of durations; segment count formulas per kind).
 - **CuePlanner** (pure): maps segments + settings to cue offsets relative to timeline start. Countdown beeps skipped
   for segments shorter than 4 s; voice phrase scheduled at the boundary, beep 3-2-1 before it.
-- **RunController**: on Start: `SegmentClock.start()`, `AudioEngine.keepAlive(true)`, `BackgroundPlayback.start(...)`,
-  `CueScheduler.schedule(plan from now, horizon 2 s, refill every 500 ms)`. On pause: `CueScheduler.cancelPending()`,
-  clock pause, media notification shows Paused. On resume: re-plan from the clock's position. Snapshot written on
-  every state change (start/pause/resume/skip/stop) and every 10 s.
-- Updates to the lock-screen info at segment boundaries plus once per second of remaining time (title "Work · Round 3/8",
+- **WorkoutSession** (was `RunController`): on Start: if voice is on, await `SpeechRenderer.render` (F12), then
+  `SegmentClock.start()`, `AudibleSession.start(info, controls: {pause, play, next}, keepAlive: true,
+  keepScreenOnWhile: <setting && running-or-paused>)`, `CueScheduler.start(plan from now, horizon 2 s, refill every
+  500 ms)`. `AudibleSession` is the only caller of `keepAlive`/`BackgroundPlayback` (PLATFORM §7.2 rule enforced once,
+  ARC-08). In the sounds-off case (§5) no session starts and the use case holds `ScreenAwake` itself. On pause:
+  `CueScheduler.cancelPending()`, clock pause, `session.update` shows Paused. On resume: re-plan from the clock's position. `session.events` maps play/pause/next to the transport; `interrupted`
+  pauses with a reason. Snapshot written on every state change (start/pause/resume/skip/stop) and every 10 s.
+- `session.update` at segment boundaries plus once per second of remaining time (title "Work · Round 3/8",
   subtitle "0:12 left").
 
 ### 8.2 Kit packages and components used
 
 | Package | What this app uses |
 | --- | --- |
-| `serenity_core` | Shell, Settings, About, supporter, `KeyValueStore`, `ExportService`/`ImportService`, `ScreenAwake`, `Haptics` |
-| `serenity_time` | `Clock`, **`SegmentClock` (new, §8.3)** |
-| `serenity_audio` | `AudioEngine` (profile `cues`, mix with others), `BackgroundPlayback`, **`CueScheduler`, `keepAlive`, `duckOthersDuring`, `SpeechRenderer`, `SerenitySounds` (new, §8.3)** |
+| `serenity_core` | Shell, Settings, About, supporter, `KeyValueStore` + `PrefKey<T>` (DECISIONS-round1 #12), `ExportService`/`ImportService`, `Haptics` |
+| `serenity_time` | `Clock` (with timers, SE-03), **`SegmentClock` (§8.3)** |
+| `serenity_audio` | `AudioEngineFactory` (profile `cues`, mix with others), **`AudibleSession`, `CueScheduler`, `duckOthersDuring`, `SpeechRenderer`, `SerenitySounds` (§8.3)**; `keepAlive` and `BackgroundPlayback` only through `AudibleSession`; `ScreenAwake` (core) through `AudibleSession` or directly in the sounds-off case |
 | `serenity_db` | `workouts` table, migrations, export/replace |
-| `serenity_ui` | W1 basics; W5 `TimerRing`, `PhaseList`, `Stepper`, `DurationPicker`, `TransportControls`; W5 `VolumeSlider`; **`ReorderList`, `SwatchPicker`, `TimerReadout` (new, §8.3)** |
+| `serenity_ui` | W1 basics (`SerenityToast` with accessible Undo timeout); W5 `TimerRing`, `PhaseList`, `Stepper`, `DurationPicker`, `TransportControls`; W5 `VolumeSlider`; **`ReorderList`, `SwatchPicker`, `TimerReadout` (§8.3)** |
 | `serenity_permissions` | **Not used** (PLATFORM §2.1 agrees, round 2: the media-session notification needs no permission) |
 
 ### 8.3 New shared pieces this app introduces (put in kit, not the app)
 
-These were proposed as A1…A4; PLATFORM round 2 numbered them PLT-32 (A1, A4), PLT-31 (A2; engine-level additions in
-PLT-30) and PLT-34 (A3). focus-timer, metronome and white-noise specs use the new ids.
+These were proposed as A1…A4; PLATFORM round 2 numbered them PLT-32 (A1, A4), PLT-31 (A2 and `AudibleSession`;
+engine-level additions in PLT-30) and PLT-34 (A3). focus-timer, metronome and white-noise specs use the new ids.
+PLATFORM is authoritative for the final signatures; this section lists what this app relies on.
 
 **PLT-32 (was A1) · `serenity_time`: `SegmentClock`** (replaces PLATFORM's round-1 `Countdown`; a `Countdown` is a one-segment
 clock; pure Dart, so streams instead of `ChangeNotifier`). Users: interval-timer, focus-timer, white-noise (sleep timer). Pure Dart.
@@ -175,6 +189,7 @@ clock; pure Dart, so streams instead of `ChangeNotifier`). Users: interval-timer
 sealed class ClockState { } // Idle | Running(anchorWall, anchorElapsed) | Paused(elapsed) | Finished
 class SegmentClock {                       // pure Dart (PLATFORM §2.3): ticks/states streams, no ChangeNotifier
   SegmentClock({required Clock clock, required List<Segment> segments, Duration tick = const Duration(milliseconds: 250)});
+                                            // ticks come from clock.periodic (SE-03), so FakeClock.elapse drives them
   void start(); void pause(); void resume(); void stop();
   void skip(); void back();                 // back: to start of segment, or previous if < 2 s in
   void extend(Duration d);                  // adds to the current segment (focus-timer "+1 min")
@@ -183,16 +198,35 @@ class SegmentClock {                       // pure Dart (PLATFORM §2.3): ticks/
   Iterable<Boundary> boundariesFrom(ClockPosition p); // (offsetFromNow, fromIndex, toIndex) for cues and notifications
   Stream<ClockPosition> get ticks;          // UI only; never drives audio
   Stream<int> get segmentChanges;
-  ClockSnapshot snapshot();                 // JSON-able: segments' durations, state, wall anchor, elapsed
-  static SegmentClock restore(ClockSnapshot s, {required Clock clock, required List<Segment> segments});
+  ClockSnapshot snapshot();                 // JSON {"v":1, …}: segments' durations, state, wall anchor, elapsed;
+                                            // fromJson returns Result and reads every earlier v (ARC-05, frozen fixtures)
+  static Result<SegmentClock> restore(ClockSnapshot s, {required Clock clock, required List<Segment> segments});
 }
 ```
 Rules: elapsed time comes from a monotonic stopwatch while the process lives; the wall-clock anchor is used only to
 restore after process death (a manual clock change while killed shifts the restore; documented). Tests: every
 transition, skip/back edges, extend, restore across several boundaries, FakeClock only.
 
-**PLT-31 (was A2) · `serenity_audio` additions.** Users: interval-timer, metronome (scheduler, keepAlive, latency), focus-timer
-(sounds), white-noise (keepAlive).
+**PLT-31 · `serenity_audio`: `AudibleSession`** (DECISIONS-round1 #12, ARC-08). Users: interval-timer, metronome,
+white-noise. It owns the audible background session: `keepAlive`, `BackgroundPlayback.start/update/stop`, mapping media
+controls, interruptions (`interrupted`, `resumable`), `becomingNoisy`, `ScreenAwake` while a listenable is true, and a
+stop fade. Injected through `AppDependencies` (no static factory, DECISIONS-round1 #7); `FakeAudibleSession` in
+`testing.dart` records `start`/`update`/`stop` calls and lets tests emit events. Apps keep only domain planning (cue
+plan, click plan, layers).
+```dart
+abstract interface class AudibleSession {   // as in PLATFORM §2.3 (round 3)
+  Future<Result<void>> start(MediaInfo info, {required Set<MediaControl> controls, bool keepAlive = false,
+      Listenable? keepScreenOnWhile});
+  Future<void> update(MediaInfo info);
+  Stream<SessionEvent> get events;          // play | pause | next | previous | stop | interrupted | resumable
+                                            // + becomingNoisy: requested from PLATFORM (F18 ignores it; metronome
+                                            //   and white-noise stop/pause on it)
+  Future<void> stop({Duration fade = Duration.zero});
+}
+```
+
+**PLT-31 (was A2) · `serenity_audio` additions.** Users: interval-timer, metronome (scheduler, latency), focus-timer
+(sounds); `keepAlive` is called only by `AudibleSession`.
 ```dart
 // on AudioEngine
 void keepAlive(bool on);                           // SoLoud setAudioDeviceIdleTimeout(null) while a session runs;
@@ -214,6 +248,9 @@ abstract final class SerenitySounds { static const click = …; accent; sub; woo
 `playScheduled` pins sounds to absolute engine time with sample accuracy and no window limit (flutter_soloud 5.6.1
 source, `soloud.dart` `playScheduled` doc). The engine clock only advances while the device mixes, hence `keepAlive`.
 Offsets are computed from the anchor every time (never by adding intervals), so no drift accumulates.
+`FakeAudioEngine.engineTime` is derived from the `FakeClock` stopwatch since `init`, so cue tests and display tests
+share one time source (SE-54); INT-3 includes a 20-minute run asserting cue offsets and displayed boundaries agree
+within 1 ms.
 
 **PLT-34 (was A3) · `serenity_audio`: `SpeechRenderer`.** Users: interval-timer (voice cues), metronome (voice count).
 Native, ~150 lines per platform, no plugin: Android `TextToSpeech.synthesizeToFile`, iOS
@@ -222,8 +259,10 @@ and trailing silence (so a scheduled phrase starts on time), returns `Sound`s.
 ```dart
 abstract interface class SpeechRenderer {
   Future<SpeechAvailability> availability(Locale l);   // available | noEngine | noVoiceForLocale
-  Future<Result<Map<String, Sound>>> render(Map<String, String> phrases, Locale l); // key → Sound, cached by text+voice hash
+  Future<Result<Map<String, Sound>>> render(Map<String, String> phrases, Locale l); // key → Sound, cached on disk
 }
+// cache file name: serenity_text stableHash(locale + voiceId + text), lowercase hex FNV-1a-64 (SE-12); never
+// hashCode/Object.hash, which change between runs
 ```
 `serenity.yaml` gets `audio: {speech: true}` so sync adds the `<queries>` TTS intent. Rejected `flutter_tts` 4.2.5
 (publisher eyedeadevelopment.com, MIT, last release 2026-01-05): fine licence, but under 200 lines of our own code
@@ -242,14 +281,15 @@ sqflite 2.4.8, wakelock_plus 1.8.2: all already vetted in PLATFORM §2.2: no GMS
 
 ### 8.5 Platform-specific code
 
-None in the app. Managed by sync from `serenity.yaml`:
+None in the app. Managed by sync from `serenity.yaml`; FGS, `WAKE_LOCK` and the iOS `audio` background mode are
+derived from `audio.background: true` and not repeated (PLATFORM ARC-12):
 ```yaml
 id: org.serenityapps.intervaltimer
 capabilities: [audio, db, time]
-android: {foreground_services: [mediaPlayback], exact_alarm: none}
-ios: {background_modes: [audio]}
+android: {exact_alarm: none}
 audio: {background: true, speech: true}
-permissions: {android: [FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK, WAKE_LOCK], ios: []}
+haptics: true
+permissions: {android: [], ios: []}
 size_budget_kb: {apk_arm64: 11000}   # first measured size + 10% replaces this at INT-1
 ```
 
@@ -267,9 +307,19 @@ CREATE TABLE workouts (
 );
 ```
 `spec_json` carries its own `v` so the structure can evolve without table migrations; the `MigrationHarness`
-fixture for schema 1 is committed with the first release. KeyValueStore keys: `intervaltimer.v1.cue_settings`,
-`intervaltimer.v1.last_form.<kind>`, `intervaltimer.v1.run_snapshot`, `intervaltimer.v1.last_workout_id`.
+fixture for schema 1 is committed with the first release. Preferences are `PrefKey<T>`s (DECISIONS-round1 #12,
+`<app>.v1.<name>`): `intervaltimer.v1.cue_settings`, `intervaltimer.v1.last_form.<kind>`,
+`intervaltimer.v1.last_workout_id` (backed up) and `intervaltimer.v1.run_snapshot` in `PrefStore.session`
+(PLATFORM `KeyValueStore.session()`, SEC-12: backup-excluded, cleared at cold start when older than 1 hour; a run
+killed more than an hour ago opens on Home). The snapshot is `{"v":1,"clock":<ClockSnapshot v-tagged JSON>,
+"workoutId":…,"amrapRounds":…}`; its v1 fixture joins the `MigrationHarness` fixtures (ARC-05, DECISIONS-round1 #13).
 Export: `data: {workouts: [...]}` (rows, ids not objects), CSV not offered (not a table people analyse).
+
+**Value ranges** (enforced by the form, the compiler and the import `EnvelopeMigrator` before the preview; SEC-07):
+name ≤60 chars; prep, cool-down and each interval 0–5999 s (0 = dropped, F6); intervals per block 1–50; blocks 1–20;
+intervals per workout ≤200; `repeat` 1–99; rest between repeats/sets 0–5999 s; Tabata rounds 1–99, sets 1–20; EMOM
+rounds 1–99; AMRAP 1 s–5999 s; compiled timeline ≤5000 segments and ≤24 h; workouts per file ≤500. Anything outside
+→ the import is refused whole with "This file has values the app can't use".
 
 ## 9. Risks and unknowns
 
@@ -278,32 +328,39 @@ Export: `data: {workouts: [...]}` (rows, ids not objects), CSV not offered (not 
 | R1 | **iOS background:** cues need the audio session alive between cues; keeping the device rendering silence between cues can look like the "silent audio" trick to App Review (guideline 2.5.4 allows background audio for its intended purpose) | Only while a run with at least one sound cue is active; review notes explain "audible workout cues while the phone is locked"; if rejected, fallback is local notifications with sounds per boundary (≤64 pending) and a foreground-only voice. **Spike INT-0** on a real iPhone |
 | R2 | Android OEM battery killers stopping the FGS mid-workout | `mediaPlayback` FGS with a media session is the most protected kind; Help text for the few OEMs; *device* soak test 60 min |
 | R3 | iOS per-cue ducking: `duckOthers` applies while the session is active, so toggling it per cue may need deactivate/reactivate, which risks suspension | Spike in PLT-31; if it fails, iOS hides the option and always mixes (cue volume slider still independent) |
-| R4 | TTS quality and latency vary; some phones have no engine | Pre-render at Start during the prep segment; missing phrases fall back to beeps; availability shown in Settings |
+| R4 | TTS quality and latency vary; some phones have no engine or no voice for the app language | Pre-render when Start is tapped (spinner ≤2 s, Cancel = beeps only, F12); missing phrases fall back to beeps; availability per locale shown in Settings |
 | R5 | `audio_service` requires `MainActivity extends AudioServiceActivity` and one handler per app | Managed by sync (`audio.background: true`), proven first in this app |
 | R6 | Integration tests can't hear audio | Cue timing asserted on the fake's schedule log; real timing measured once per release on device (`docs/perf.md`: cue onset error vs. expected, target ≤10 ms) |
 | R7 | PLATFORM §7.2 wording ("never a silent-audio keep-alive trick") vs. what any interval timer must do between cues | Ask the architect to reword: "device keeps rendering only while a run with audible cues is active" (done, PLATFORM §7.2 round 2) |
 
 ## 10. Plan items
 
-Prerequisites (kit): PLT-30 (audio engine), PLT-31 (BackgroundPlayback, CueScheduler, keepAlive), PLT-32 (SegmentClock + W5 incl.
-`ReorderList`, `VolumeSlider`), PLT-33 (serenity_db) before INT-7, PLT-34 (SpeechRenderer) before INT-10.
+Prerequisites (kit): PLT-30 (audio engine), PLT-31 (`AudibleSession`, BackgroundPlayback, CueScheduler, keepAlive), PLT-32
+(SegmentClock + W5 incl. `ReorderList`, `VolumeSlider`), PLT-33 (serenity_db) before INT-7, PLT-34 (SpeechRenderer)
+before INT-10; `PrefKey` (PLT-9) and `serenity_test` `relaunch()` before INT-3.
+
+Every item adds its strings in en, pt (Brazilian) and es (Latin American) in the same PR and writes the integration
+tests for its own ACs (DECISIONS-round1 #6); INT-13 only reviews wording and takes screenshots.
 
 | Id | Item | Done when |
 | --- | --- | --- |
 | INT-0 | Spike (no merge to main): background cues on iPhone + Android with `keepAlive`, `playScheduled`, audio_service; measure onset error | Note in `docs/decisions/0002-background-cues.md` with results; go/no-go for R1/R3 |
 | INT-1 | Repo from template, `new-app`, `serenity.yaml`, size budget measured | CI green; test-build APK installs |
 | INT-2 | Domain: models, `WorkoutCompiler` (Tabata/EMOM/AMRAP/custom), `CuePlanner` | 100% domain coverage; compiler rules F6 tested |
-| INT-3 | `RunController` on fakes: clock + scheduler + snapshot/restore; Run VM | VM tests running→paused→resumed→finished; restore test F17 |
+| INT-3 | `WorkoutSession` use case on fakes: clock + scheduler + `FakeAudibleSession` + snapshot/restore; Run VM | VM tests running→paused→resumed→finished; restore test F17 via `relaunch()`; 20-minute FakeClock run: cue offsets and displayed boundaries agree within 1 ms |
 | INT-4 | Run screen UI (F5, F7, F19, F21) + Summary | Goldens ×8 + tablet; a11y suite; live-region test |
-| INT-5 | Home + Tabata/EMOM/AMRAP forms + quick cards (F1–F3, F15), default Tabata on first launch | Integration test: cold start → Start in 1 tap → cues on fake |
-| INT-6 | Background playback + lock-screen info and controls (F10), keep screen on (F16) | Integration test asserts BackgroundPlayback calls; *device* 20 min locked run logged |
+| INT-5a | Home + quick cards + last-used card + default Tabata on first launch (F15, D01) | Integration test: cold start → Start in 1 tap → cues on fake |
+| INT-5b | One generic `WorkoutFormViewModel` + Tabata form (F1) | Form tests incl. invalid input and live total 4:00 |
+| INT-5c | EMOM + AMRAP forms on the same VM (F2, F3) | Form + AMRAP "+1 round" tests |
+| INT-6 | Background playback + lock-screen info and controls through `AudibleSession` (F10), keep screen on (F16) | Integration test asserts `FakeAudibleSession` calls; *device* 20 min locked run logged |
 | INT-7 | Saved workouts in serenity_db: save/delete/undo (F14 MVP); migration fixture v1 | Survives restart; harness green |
-| INT-8 | Settings: cue volume + test, beep switches, vibrate, keep screen on (F8, F9, F23) | Widget + integration tests |
+| INT-8 | Settings (6 app rows): cue volume + test, countdown beeps, keep screen on; phase haptics on core Haptics (F8, F9, F16, F23) | Widget + integration tests |
 | — | **MVP done**: test build to maintainer | |
 | INT-9 | Custom builder with `ReorderList` and repeat block (F4), duplicate/reorder (F14) | Builder integration test compiles expected segments |
-| INT-10 | Voice cues with `SpeechRenderer` (F12), halfway/last-round (F13) | Fake-renderer tests; *device* check in en/pt/es |
+| INT-10 | Voice cues with `SpeechRenderer` incl. render-before-start and no-voice-for-locale (F12), halfway/last-round (F13) | Fake-renderer tests (1 s delay, `noVoiceForLocale`); *device* check in en/pt/es |
 | INT-11 | Interruptions (F18), mix/duck option (F11) | Fake interruption tests |
-| INT-12 | Landscape/big display (F20), export/import (F22) | Goldens landscape; export round-trip test |
+| INT-12a | Landscape/big display (F20) | Goldens landscape phone and tablet |
+| INT-12b | Export/import with value-range validation (F22, §8.6) | Round-trip test; semantic fuzz cases rejected |
 | INT-13 | Store: listing en/pt/es, screenshots, `store-answers.md`, icon, DELIGHT pass, 1.0.0 RC | `test-build` at 1.0.0; DELIGHT ✅/N/A list in PR |
 
 ## 11. Questions for the maintainer

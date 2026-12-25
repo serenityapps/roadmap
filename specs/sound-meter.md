@@ -1,6 +1,7 @@
 # sound-meter: sound level meter (dB)
 
-Status: draft v1, 2026-12-25, spec writer. Follows `specs/PLATFORM.md`. Facts checked on 2026-12-25 are linked;
+Status: draft v2, 2026-12-25, spec writer (round-1 findings resolved; log in
+`reviews/round1/resolution-sensors.md`). Follows `specs/PLATFORM.md`. Facts checked on 2026-12-25 are linked;
 anything not checked is marked **(verify)**.
 
 ## 1. Summary
@@ -13,8 +14,9 @@ phone can and can't measure, and exports a session as CSV. Nothing is recorded o
 - Repo: `sound-meter` · App id: `org.serenityapps.soundmeter` (no hyphen allowed in an Android package name)
 - Launcher name: en "Sound Meter", pt "Decibelímetro", es "Sonómetro"
 - Store name (≤30): en "Sound Meter dB – No Ads" · pt "Decibelímetro – Sem Anúncios" · es "Sonómetro dB – Sin Anuncios"
-- `serenity.yaml`: `network: false`, `capabilities: [mic, permissions, text]`,
-  permissions `android: [RECORD_AUDIO]`, `ios: [NSMicrophoneUsageDescription]`
+- `serenity.yaml`: `network: false`, `capabilities: [mic, permissions, text]`, `haptics: false` (the app fires no
+  haptics, so core hides the row, UX-10), `locales: [en, pt, es]`, permissions `android: [RECORD_AUDIO]`,
+  `ios: [NSMicrophoneUsageDescription]`
 
 ## 2. Who it's for and the job
 
@@ -47,21 +49,21 @@ dBFS, pink noise, silence, clipping), unless marked "unit test".
 
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
-| F1 | Start / stop measuring | First tap on Start asks for the microphone; granted → measuring; Stop ends the session and keeps its stats on screen; Start again begins a new session (old stats replaced with Undo, 5 s) | MVP |
-| F2 | Live level, dB(A), fast | 1 kHz sine with RMS −30 dB re 16-bit full-scale amplitude (the same reference as §8.1's CDD maths) with offset 112.4 → readout "82.4 dB(A)" ±0.2 after settling (Fast, 125 ms); readout updates 4×/s; `BigReadout` with tabular figures; screen reader reads on request, not continuously | MVP |
+| F1 | Start / stop measuring | First tap on Start asks for the microphone; granted → measuring; Stop ends the session and keeps its stats on screen; Start again begins a new session (old stats replaced, with Undo on a `SerenityToast`: accessible timeout, stays while a screen reader is on; round-1 decision 4) | MVP |
+| F2 | Live level, dB(A), fast | 1 kHz sine with RMS −30 dB re 16-bit full-scale amplitude (the same reference as §8.1's CDD maths) with offset 112.4 → readout "82.4 dB(A)" ±0.2 after settling (Fast, 125 ms); readout updates 4×/s; `BigReadout` with tabular figures and its standard behaviour (PLATFORM §5, UX-07): focus reads "82.4 decibels A, fast, phone estimate", its "Announce" button is visible while a screen reader is on; no "announce changes" setting in 1.0 (levels move constantly, so reading on request is the mode) | MVP |
 | F3 | Session stats: Leq, min, max, duration | 10 s at 70 dB then 10 s at 80 dB (fixtures) → Leq 77.4 ±0.2, min ≈70, max ≈80 (unit test of `LeqAccumulator`); `StatTriplet` shows "Avg (Leq) / Min / Max" and duration "0:20" | MVP |
 | F4 | Live chart | `LiveLineChart` shows the last 60 s (default) or the whole session (toggle), with the 70 and 85 dB(A) reference lines labelled | 1.0 |
-| F5 | Weighting and response | Settings → Frequency weighting A (default), C, Z (flat); Response Fast (default) / Slow (1 s); unit label always shows the choice ("dB(C), slow"); A/C filters within IEC 61672-1 class 2 tolerances at 63 Hz–8 kHz for 44.1 and 48 kHz (unit test against the standard's table **(verify table values from the standard's published summary)**) | 1.0 |
+| F5 | Weighting and response | Settings → Frequency weighting A (default), C, Z (flat); Response Fast (default) / Slow (1 s); unit line always shows the choice ("dB(C) · slow · phone estimate"); A/C filters within IEC 61672-1 class 2 tolerances at the standard frequencies 63 Hz–8 kHz, at every rate `MicSession` may report (16, 44.1, 48 kHz); the oracle is the standard's analytic A/C weighting expressions (IEC 61672-1 Annex E), not a copied table; bands above 0.8 × Nyquist (e.g. above 6.4 kHz at 16 kHz) are "not measurable", excluded from the tolerance test and noted in Help and Diagnostics (unit test) | 1.0 |
 | F6 | Calibration offset | Settings → Calibration: −20…+20 dB in 0.1 steps (−/+ buttons and field); "Compare with a sound meter you trust or a 94 dB calibrator, then adjust until they match"; "Reset to default"; the readout shows "Calibrated" or "Default calibration" | 1.0 |
 | F7 | Reference scale | Tapping "What does this mean?" opens a scale: ≤70 dB(A) generally safe; ≥85 dB(A) long or repeated exposure can cause hearing loss; examples: conversation 60–70, lawnmower 80–100, sports events 94–110, sirens 110–129 (from NIDCD, cited in the app's Help); the current level is marked on it | 1.0 |
-| F8 | Export session CSV | After Stop: "Export" shares `sound-meter-YYYYMMDD-HHMM.csv` with one row per second (`elapsed_s, laeq_1s, lmax_1s`) plus header lines (weighting, response, offset, start time in ISO 8601 local with offset); numbers in a dot-decimal, locale-free format; ≤3 taps (D24) | 1.0 |
-| F9 | Honest range and accuracy | Samples at ≥ −0.5 dBFS for >5% of a 1 s window → readout shows "Above the microphone's range" and max is marked "≥"; a one-line note under the readout on first use: "Phone estimate, not a certified meter. Calibrate for better accuracy." (`InlineTip`, closable, in Help) | MVP |
+| F8 | Export session CSV | After Stop: "Export" shares `sound-meter-YYYYMMDD-HHMM.csv`. Row 1 is the column header, then one row per second: `elapsed_s,laeq_1s_db,lmax_1s_db,gap_before,weighting,response,offset_db,start_local,note`; the metadata columns (weighting, response, offset, start time in ISO 8601 local with offset) are filled on every row so the file imports as one table in Excel or Sheets; `note` = "phone estimate, not a certified measurement" on the first data row only; numbers dot-decimal and locale-free; ≤3 taps (D24) | 1.0 |
+| F9 | Honest range and accuracy | Samples at ≥ −0.5 dBFS for >5% of a 1 s window → readout shows "Above the microphone's range" and max is marked "≥"; the unit line always ends with "phone estimate" (F5) and the CSV carries the same note (F8), so closing the tip removes nothing; on first use a one-line `InlineTip` adds "Phone estimate, not a certified meter. Calibrate for better accuracy." (closable, also in Help) | MVP |
 | F10 | Interruptions and background | App to background → measuring pauses (state "Paused: measuring stops outside the app"), session kept; a call or another app taking the mic → "Paused: the microphone is in use" + Resume; resume continues the same session with a gap marked in the chart and CSV | MVP |
-| F11 | Crash-safe session | Session series is appended to a temp file every 10 s; after a crash or kill mid-session, next launch shows "Your last session (12 min) ended unexpectedly" with Export and Discard | 1.0 |
-| F12 | Hold | Tap Hold: readout freezes at the current value, "Held" label; stats keep accumulating; tap to release | 1.0 |
+| F11 | Crash-safe session | Session series is appended to a temp file every 10 s; after a crash or kill mid-session, next launch shows "Your last session (12 min) ended unexpectedly" with Export and Discard (tested with `serenity_test` `relaunch` over the on-disk journal; real process death is the release checklist's "Don't keep activities" row). The journal's header row is a frozen v1 schema with a fixture test; an unreadable journal offers Discard only | 1.0 |
+| F12 | Hold | Tap Hold (`FreezeToggle`, PLATFORM UX-11): readout freezes at the current value, label changes Hold ↔ Release, "Held" shown by text and icon, announced "Held at 68.2 decibels"; stats keep accumulating; tap to release | 1.0 |
 | F13 | Keep screen on | Screen stays on while measuring; released on Stop/background; Settings switch | 1.0 |
-| F14 | Settings | Weighting, Response, Calibration, Keep screen on, Haptics (core), Theme (core), Support/Rate/Restore, Help, About, Licences, Privacy, Diagnostics (≤12 rows) | 1.0 |
-| F15 | Supporter prompt (platform's) | Idle hook: never while measuring or paused-with-session; only after Stop and Export or ≥2 s idle on a stopped session, per policy rules | 1.0 |
+| F14 | Settings | Core's rows (Appearance, Support and rate, Help and about; no Haptics row, `haptics: false`; round-1 decision 1) plus sound-meter's: Weighting, Response, Calibration, Keep screen on. 7 rows (D15) | 1.0 |
+| F15 | Supporter prompt (platform's) | Platform rules (round-1 decision 3). Idle hook: never while measuring or paused-with-session; only after Stop and Export, or ≥2 s idle on a stopped session. `SupportPromptSlot` below the stats on a stopped session, never over the readout, gauge or chart (UX-02) | 1.0 |
 | F16 | Permission denied | Denied → `PermissionCard` "Microphone access is off. Sound Meter needs it to measure." (no degraded measuring mode exists; the reference scale and Help still work); permanently denied → next Start tap shows "Open settings"; on return with access, measuring starts without another tap | MVP |
 
 ## 5. Out of scope / later, and anti-features
@@ -85,9 +87,12 @@ dBFS, pink noise, silence, clipping), unless marked "unit test".
 ## 6. Screens
 
 1. **Meter (home)**
-   - `BigReadout` "68.2" + unit "dB(A), fast" + calibration label; `ArcGauge` (W2) 30–120 dB with the 70/85 marks;
-     `StatTriplet` Avg (Leq) / Min / Max + duration; `LiveLineChart`; primary **Start/Stop** button; secondary:
-     Hold, Reset (stopped only), Export (stopped with data), "What does this mean?"; settings icon button.
+   - `BigReadout` "68.2" + unit line "dB(A) · fast · phone estimate" + calibration label ("Default calibration" /
+     "Calibrated", tappable); `ArcGauge` (W2) 30–120 dB with the 70/85 marks; `StatTriplet` Avg (Leq) / Min / Max
+     + duration; `LiveLineChart` with a 2-option `SegmentedControl` (Last 60 s / Whole session); primary
+     **Start/Stop** button; secondary: Hold (`FreezeToggle`), Reset (stopped only), Export (stopped with data),
+     "What does this mean?"; settings: labelled gear at the trailing end of the app bar (UX-03). Support card slot
+     below the stats on a stopped session (F15).
    - States: **idle, never measured** (readout "—", one sentence "Tap Start to measure the sound around you." +
      Start); **asking permission**; **measuring**; **held**; **over range**; **paused (background)**; **paused
      (mic in use)** with Resume; **stopped with session** (stats, Export, Start new); **denied / permanently
@@ -129,7 +134,8 @@ domain/
            leq_accumulator.dart      # energy mean, min/max of time-weighted level
            over_range_detector.dart  # clipping ratio per 1 s window
            spl_mapping.dart          # dBFS + offset → dB, default offset per platform/source
-           session_csv.dart          # rows → CSV text via serenity_text CsvWriter
+           meter_pipeline.dart       # WorkerStep<PcmFrame, LevelReading>: filter → time weighting → Leq → over-range
+           session_csv.dart          # rows → CSV text via serenity_text CsvWriter (header row + constant columns)
 data/
   repositories/ meter_settings_repository.dart, calibration_repository.dart,
                 session_journal_repository.dart   # temp-file append every 10 s, recovery, cleanup
@@ -138,14 +144,18 @@ ui/
   calibration/ view_models/calibration_view_model.dart
 ```
 
-- **Pipeline (in a background isolate):** `MicInput.start(MicConfig(measurement: true, sampleRate: native))` →
-  Int16 frames → float → weighting filter → squared → time weighting (fast/slow) and 1 s Leq blocks → over-range
-  check → `LevelReading` events at 10 Hz to the UI isolate. Work per 48 kHz second is ~48k biquad steps ×2,
-  trivial, but kept off the UI isolate (`Isolate` with a `SendPort`, not `Isolate.run` per frame) to protect frames
-  (ENGINEERING §15).
-- **`MeterViewModel`**: commands `start` (permission → mic → session), `stop`, `hold`, `reset` (undo), `export`
-  (core `ShareService`/`ExportService` CSV), `resume`; subscribes to `MicInput.interruptions` and core
-  `LiveSourceLifecycle`; holds `SessionStats` and the chart's ring buffer (last 60 s at 10 Hz; whole session at 1 Hz).
+- **Pipeline (on core `StreamWorker`, round-1 decision 12 / ARC-40):** `MicInput.start(MicConfig(measurement:
+  true, sampleRate: native))` → `StreamWorker<PcmFrame, LevelReading>.spawn(() => MeterPipeline(...))`. The app
+  supplies only `MeterPipeline`, a pure `WorkerStep`: Int16 frames → float → weighting filter → squared → time
+  weighting (fast/slow) and 1 s Leq blocks → over-range check → `LevelReading` events at 10 Hz. Work per 48 kHz
+  second is ~48k biquad steps ×2, trivial, but kept off the UI isolate to protect frames (ENGINEERING §15); the kit
+  owns spawn, transfer, back-pressure and errors. VM tests use `InlineStreamWorker` (testing.dart), which runs the
+  step synchronously, so they are deterministic with no cross-isolate waits (SE-48).
+- **`MeterViewModel`**: gets `MicInput` and a `StreamWorker` factory injected through `AppDependencies` (round-1
+  decision 7) and `Clock` (journal flush every 10 s, idle hook timing; SE-112). Commands `start` (permission → mic →
+  session), `stop`, `hold`, `reset` (undo), `export` (core `ShareService`/`ExportService` CSV), `resume`; subscribes
+  to `MicInput.interruptions` and core `LiveSourceLifecycle`; holds `SessionStats` and the chart's ring buffer (last
+  60 s at 10 Hz; whole session at 1 Hz).
 - **Default offset (`spl_mapping`)**: Android CDD asks that on `VOICE_RECOGNITION` a 90 dB SPL 1 kHz tone gives
   RMS 2500 on 16-bit samples, with AGC and noise reduction off by default (MUST)
   ([Android CDD 5.4.2](https://android.googlesource.com/platform/compatibility/cdd/+show/refs/tags/android-platform-12.1.0_r10/5_multimedia/5_4_audio-recording.md)):
@@ -159,11 +169,13 @@ ui/
 
 - `serenity_mic`: `MicInput` (measurement config, interruptions), **`LevelMeter` adjusted** (§8.4).
 - `serenity_permissions`: `PermissionGate`/`PermissionCard` for the microphone.
-- `serenity_core`: shell, settings, `KeyValueStore`, Commands, `ScreenAwake`, `Haptics`, `LiveSourceLifecycle`,
-  `ExportService`/`ShareService`, `SupportPromptPolicy`.
-- `serenity_text`: **`CsvWriter`** (§8.4), `SignificantFormatter`.
-- `serenity_ui`: W1 (scaffold, buttons, sheet, toast with Undo, states, settings rows, `InlineTip`), W2
-  (`BigReadout`, `ArcGauge`, `HoldButton`), W3 (`PermissionCard`), W4 (`LiveLineChart`, `StatTriplet`).
+- `serenity_core`: shell, settings, `KeyValueStore` (+ `deviceLocal`) + `PrefKey`, Commands, `ScreenAwake`,
+  `LiveSourceLifecycle`, `StreamWorker`/`WorkerStep`, `ExportService`/`ShareService`,
+  `SupportPromptPolicy`/`SupportPromptSlot`.
+- `serenity_text`: **`CsvWriter`** (§8.4), `SignificantFormatter`; `serenity_time`: `Clock`.
+- `serenity_ui`: W1 (scaffold, buttons, `SegmentedControl`, sheet, toast with Undo, states, settings rows,
+  `InlineTip`, `BigReadout`, `SupportCard`), W2 (`ArcGauge`, `FreezeToggle`), W3 (`PermissionCard`), W4
+  (`LiveLineChart`, `StatTriplet`).
   App-only: reference scale widget.
 
 ### 8.3 Third-party packages
@@ -179,7 +191,8 @@ None app-direct. `record` 7.2.0 via `serenity_mic` (BSD-3, verified publisher, n
 | iOS `AVAudioSession` mode `.measurement` (PLATFORM marks it "verify, fallback 30 lines of Swift"): make the Swift fallback the plan unless PLT-28 proves `record` already sets it | `serenity_mic` (ios) | AGC on iOS would flatten loud readings; tuner benefits too |
 | `LevelMeter` accepts `Float32List` (post-filter) as well as `PcmFrame`, and exposes mean-square per block, not only dBFS | `serenity_mic` | weighting happens before the RMS; computing Leq needs energy, not averaged dB |
 | `PcmFrame.clippedRatio` | `serenity_mic` | sound-meter over-range; voice-recorder clip warning |
-| `CsvWriter` (RFC 4180 quoting; cells starting with `=`, `+`, `-`, `@`, tab or CR escaped; locale-free numbers) | `serenity_text` (PLATFORM round 2) | sound-meter now; steps, water, focus-timer, bill-split exports later (PLATFORM §7.4 says CSV alongside JSON) |
+| `CsvWriter` (RFC 4180 quoting; **string** cells starting with `=`, `+`, `-`, `@`, tab or CR escaped; `num` cells written locale-free and never escaped, so `offset_db = -2.5` stays a number) | `serenity_text` (PLATFORM round 2) | sound-meter now; steps, water, focus-timer, bill-split exports later (PLATFORM §7.4 says CSV alongside JSON) |
+| `StreamWorker<I, O>` + `InlineStreamWorker` | `serenity_core` (PLT-28) | round-1 decision 12; sound-meter first, then tuner and doc-scanner |
 | `ShareService.shareFile` | `serenity_core` | as in magnifier spec |
 | `LiveSourceLifecycle` | `serenity_core` | as in compass/level/magnifier |
 
@@ -189,17 +202,20 @@ None in the app. Any native work (iOS measurement mode, Android source selection
 
 ### 8.6 Data model
 
-`KeyValueStore`: `sound.weighting.v1`, `sound.response.v1`, `sound.offset.v1` (`{"db":0.0,"src":"default|user"}`),
-`sound.keepAwake.v1`. Journal: `app_support/sessions/current.csv` (append-only, flushed every 10 s, removed on
-Discard/Export or after 7 days). The calibration offset is **excluded from backup** (it's specific to this phone's
-mic; same mechanism as level §8.6). Export is CSV (D24 satisfied for the only user-created data, the session);
+`PrefKey`s (round-1 decision 12; app key `soundmeter`): `soundmeter.v1.weighting`, `soundmeter.v1.response`,
+`soundmeter.v1.offset` (`{"db":0.0,"src":"default|user"}`, `store: PrefStore.deviceLocal`: it's specific to this phone's mic,
+so it's never backed up), `soundmeter.v1.keepAwake`; corrupt → defaults + `Log.warn`, each covered by
+`expectPrefKeyContract`. Journal: `app_support/sessions/current.csv` (append-only, flushed every 10 s, removed on
+Discard/Export or after 7 days); its header row is the frozen v1 schema, with a committed fixture the reader must
+always accept (same rule as round-1 decision 13 for kit formats). Export is CSV (D24 satisfied for the only user-created data, the session);
 import is N/A (a measurement log is not something to re-import).
 
 ### 8.7 Testing seams
 
 - Unit: filter magnitude response at standard frequencies (synthesise sines, measure gain), time-weighting step
   response (63% at τ), Leq with known mixes, over-range ratio, CSV escaping, offset mapping.
-- View model: `FakeMicInput` scripts (normal, silence, clipping, interruption, error), `FakeClock`.
+- View model: `FakeMicInput` scripts (normal, silence, clipping, interruption, error), `InlineStreamWorker`,
+  `FakeClock`.
 - Device (manual, per release, logged in `docs/perf.md`): reading vs NIOSH SLM app on the reference iPhone and a
   quiet-room/loud-music pair on the reference Android phone; CPU use while measuring.
 
@@ -218,21 +234,25 @@ import is N/A (a measurement log is not something to re-import).
 
 ## 10. Plan items
 
+Every item adds its strings in en, pt and es in the same PR (round-1 decision 6) and writes the integration tests
+for the ACs it implements; it's done when those are green in CI. SND-11 is kept as a dropped row so round-2
+references stay stable.
+
 | Id | Item | Done when | Needs |
 | --- | --- | --- | --- |
 | SND-0 | Repo from template, `new-app sound-meter --id soundmeter`, names, `serenity.yaml` | CI green; release permissions = RECORD_AUDIO (+ billing) | PLT-14, PLT-28, repo created |
-| SND-1 | Domain: weighting filters (A, C, Z), time weighting, Leq, over-range, SPL mapping | 100% unit tests incl. filter response tables and Leq mixes | SND-0 |
-| SND-2 | Measurement isolate + `MeterViewModel` on `FakeMicInput`: start/stop, permission states, interruptions, lifecycle (F1, F2, F3, F10, F16) | VM 100%; ACs on fakes | PLT-21, PLT-28 (+ §8.4 additions), SND-1 |
+| SND-1 | Domain: weighting filters (A, C, Z), time weighting, Leq, over-range, SPL mapping, `MeterPipeline` step | 100% unit tests incl. filter response vs IEC 61672-1 Annex E at 16, 44.1 and 48 kHz, and Leq mixes | SND-0 |
+| SND-2 | `MeterViewModel` on `StreamWorker` (`InlineStreamWorker` in tests) + `FakeMicInput`: start/stop, permission states, interruptions, lifecycle (F1, F2, F3, F10, F16) | VM 100%; ACs on fakes | PLT-21, PLT-28 (+ §8.4 additions, `StreamWorker`), SND-1 |
 | SND-3 | Meter screen: `BigReadout`, `ArcGauge`, `StatTriplet`, Start/Stop, states | goldens ×8 + tablet + landscape; F1/F2/F3 ACs | SND-2, PLT-28 (W4), PLT-19 (W2) |
-| SND-4 | Calibration sheet + defaults (Android 112.4; iOS measured vs NIOSH app, recorded in DECISIONS) (F6) | F6 AC; DECISIONS line with the measured iOS value | SND-3 |
-| SND-5 | Live chart with reference lines; Hold (F4, F12) | ACs; chart goldens | SND-3 |
+| SND-4 | Calibration sheet + defaults (Android 112.4; iOS measured vs NIOSH app, recorded in DECISIONS) (F6); `CalibrationRepository` on `PrefKey(store: PrefStore.deviceLocal)` | F6 AC; DECISIONS line with the measured iOS value; restore test: offset back to default, settings kept | SND-3, PLT-20 |
+| SND-5 | Live chart with reference lines; Hold with `FreezeToggle` (F4, F12) | ACs; chart goldens | SND-3 |
 | SND-6 | Weighting/response settings + labels (F5), settings screen (F14) | ACs | SND-3, PLT-13 |
 | SND-7 | Reference scale sheet with NIDCD source (F7) + honest-range UI (F9) + inline tip | ACs; goldens | SND-3 |
-| SND-8 | CSV export with `serenity_text` `CsvWriter` (kit PLT-29) (F8) | F8 AC | PLT-29, SND-5 |
-| SND-9 | Session journal + crash recovery + 7-day cleanup (F11) | F11 AC with a killed-process simulation | SND-8 |
+| SND-8 | CSV export with `serenity_text` `CsvWriter` (kit PLT-29): header row + constant metadata columns + note (F8) | F8 AC; the exported fixture opens as one table (header row first, negative offset stays numeric) | PLT-29, SND-5 |
+| SND-9 | Session journal (frozen v1 header + fixture) + crash recovery + 7-day cleanup (F11) | F11 AC with `relaunch`; journal fixture test | SND-8 |
 | SND-10 | Keep screen on (F13), supporter idle hook (F15), Help text | ACs | PLT-13 |
-| SND-11 | Calibration offset in `KeyValueStore.deviceLocal` (not backed up) | restore test: offset back to default, settings kept | PLT-20 |
-| SND-12 | Integration tests per AC, pseudo-locale, screenshots per locale | green on emulator | PLT-16 |
+| SND-11 | Dropped: the offset is on `deviceLocal` from SND-4, restore test moved there | — | — |
+| SND-12 | Screenshots per locale + pseudo-locale run (AC tests already live in each item) | green on emulator | PLT-16 |
 | SND-13 | Icon, store listing en/pt/es (no "certified" wording), store answers, privacy manifest, device accuracy log | `serenity_tool store` green | PLT-16 |
 | SND-14 | 1.0.0 RC: DELIGHT checklist, size budget, CHANGELOG, test build | `test-build` APK at 1.0.0 | all |
 

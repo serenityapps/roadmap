@@ -1,4 +1,6 @@
-# meds: spec v1 (draft, 2026-12-25)
+# meds: spec v2 (round-1 findings resolved, 2026-12-25)
+
+Round-1 resolutions: `reviews/round1/resolution-data.md`. Cross-app decisions applied: `reviews/round1/DECISIONS-round1.md`.
 
 ## 1. Summary
 A medication reminder that is built to not miss: the schedule you enter (times, weekdays, every N days, courses with
@@ -32,20 +34,20 @@ Reliability features are MVP, not polish.
 | F2 | Schedules: times per day (each with its own quantity), every day / chosen weekdays / every N days, start date, end date or "for N days", as-needed (no reminders) | "Every 8 h from 06:00 for 7 days" (06:00, 14:00, 22:00) generates exactly 21 doses and none on day 8 | MVP |
 | F3 | Today: doses grouped by time (due, upcoming, done/skipped), **next reminder time** always visible | With fixtures, Today lists 08:00 (2 meds), 20:00 (1 med) and "Next reminder: today 20:00" | MVP |
 | F4 | Mark Taken (now, or "Taken at…" a chosen time), Skip, Undo; quantity deducted from supply | Taken at 08:20 stores 08:20; Undo restores "due" and the supply count | MVP |
-| F5 | Reminders: one notification per time slot listing that slot's medicines, with actions **Taken** (all in the slot) and **Snooze** (10/15/30 min, setting) | Two meds at 08:00 produce one notification; "Taken" from the background logs both and cancels their follow-ups | MVP |
+| F5 | Reminders: one notification per time slot listing that slot's medicines, with actions **Taken** (all in the slot, labelled with the count: "Taken (2)", ICU plural) and **Snooze** (10/15/30 min, setting); a slot with more than one medicine adds a foreground action **Choose…** that opens the dose sheet for that slot (behind the app lock when it's on) | Two meds at 08:00 produce one notification with "Taken (2)", "Snooze", "Choose…"; `BackgroundHarness.fireNotificationAction(id, 'taken')` logs both and cancels their follow-ups; 'choose' opens the slot's dose sheet after unlock | MVP |
 | F6 | Follow-up reminders for unlogged doses: 0–3 follow-ups, every 10/15/30/60 min (default 1 after 30 min) | Unlogged 08:00 dose re-alerts at 08:30; logging at 08:10 cancels the 08:30 follow-up | MVP |
-| F7 | Exact timing on Android: asks for "Alarms & reminders" when the first schedule is saved; denied → inexact with a persistent "Reminders may be a few minutes late" note and a "Fix" action | `exactAlarmState` denied → schedule mode inexact and the note shows on Today and in the health check | MVP |
+| F7 | Exact timing on Android: after the first schedule is saved, an inline card "Allow exact reminders" (the user taps it to open "Alarms & reminders"); denied → inexact. Today shows a dismissible banner once; after dismissal the always-visible "Next reminder" line carries the fact ("Next reminder: 20:00 · may be a few minutes late") and tapping that line opens the Reminder health check, where the fix lives | `exactAlarmState` denied → schedule mode inexact; the banner shows until dismissed, never again for the same state; the Next-reminder line and the health check keep the note | MVP |
 | F8 | Reminder health check screen: notifications allowed, channel enabled, exact alarms, battery-optimisation status (read-only, with a button to the system page), next reminder, **Send a test reminder** (through the same path, in 10 s) | Each failing check shows its fix; test reminder appears in `pending()` with the real channel | MVP |
-| F9 | Reminders survive reboot, app update, time change and **time-zone change** (doses follow local clock time; a one-time banner says so after a change) | Instrumented tests: boot, `MY_PACKAGE_REPLACED`, `TIMEZONE_CHANGED` each lead to a reconcile; 08:00 stays 08:00 local after a tz change | MVP |
+| F9 | Reminders survive reboot, app update, time change and **time-zone change** (doses follow local clock time; a one-time banner says so after a change) | Two-phase integration test with `integration-test.yml` `system-events: true`: phase 1 schedules; the host sends `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIMEZONE_CHANGED`, `TIME_SET` and `dumpsys deviceidle force-idle`; phase 2 asserts each led to a reconcile (`pending()` matches the plan) and 08:00 stays 08:00 local after the tz change. A real reboot and the 7-day soak are in `docs/reliability.md` | MVP |
 | F10 | Catch-up: on open, doses from the last 24 h with no log are listed "Not logged" with Taken/Skip | Fixture: missed 22:00 yesterday → shown at top with both actions | MVP |
 | F11 | As-needed medicines: log a dose any time; Today shows "Last taken 14:20 (3 h ago)" | No reminders created; history shows the entries | MVP |
 | F12 | Supply: count on hand, "Refilled +N", low-supply threshold, optional refill reminder at a time the user picks when at or below it | 5 left with threshold 5 → refill notification at the chosen time next day only once until refilled | 1.0 |
 | F13 | History: per-day list and calendar (`HistoryView` heatmap of logged/scheduled per day, neutral colours with text, no score) | Day sheet shows each dose with status and time | MVP |
-| F14 | Doctor report: date range → PDF (medicines, schedules, instructions as typed, dose log, counts of taken/skipped/not logged) and CSV; optional name on the report | PDF contains every log row in the range (text-searchable); CSV escaped; share sheet shows a "contains your medication history" line | 1.0 |
-| F15 | App lock (optional): device biometrics or PIN/pattern, on launch and after 0/1/5 min in background; hides the app-switcher preview | Lock on → app shows the lock screen on resume after the timeout; recents preview blank (Android 13+, iOS overlay) | 1.0 |
-| F16 | Lock-screen privacy: on Android, reminders show "Medication reminder" (no names, no actions) on a secure lock screen, full content after unlock; setting "Show names on the lock screen" | Channel and notification use private visibility with a generic public version by default | MVP |
-| F17 | Backup export/import (JSON envelope), archive a medicine (keeps history), delete with Undo | Round trip identical; archived meds have no reminders | MVP |
-| F18 | iOS horizon safety net: if the scheduling window (64-notification limit) runs out because the app wasn't opened, the last scheduled notification says "Open Meds to keep your reminders coming" | With budget 60 and 12 notifications/day, the 60th slot is the safety notice | MVP |
+| F14 | Doctor report: date range → PDF (medicines, schedules, instructions as typed, dose log, counts of taken/skipped/not logged) and CSV; optional name on the report | Text extracted from every page with `serenity_pdf`'s `PdfTextOracle` contains each log row's date, time and status in the range; CSV escaped; share sheet shows a "contains your medication history" line; report files are written to `WorkDir.session()` and removed at the next launch, not when the sheet closes | 1.0 |
+| F15 | App lock (optional): device biometrics or PIN/pattern, on launch and after 0/1/5 min in background (monotonic clock); hides the app-switcher preview; built on core `AppLockGate` above the Navigator (decision 15) | Lock on → the lock screen shows on resume after the timeout; a notification tap (cold and warm start), a catch-up or banner route and a process-death restore all show the lock first and open their target only after unlock; Back from the lock screen leaves the app; moving the system clock back doesn't skip the lock; cancel, lockout, permanent lockout and errors keep it locked (unit test per outcome with a fake authenticator); only "no screen lock set / not available" unlocks, turns App lock off and says why; recents preview blank (Android 13+, iOS overlay) | 1.0 |
+| F16 | Lock-screen privacy: on Android, reminders show "Medication reminder" (no names, no actions) on a secure lock screen, full content after unlock; setting "Show names on the lock screen". When App lock is on or names are shown on the lock screen, Taken and Snooze require device authentication (iOS `authenticationRequired`, Android 12+ `setAuthenticationRequired(true)`) | Channel and notification use private visibility with a generic public version by default; with App lock on, both actions carry the authentication flag on both platforms (notification content test) | MVP |
+| F17 | Backup export/import (JSON envelope, value limits per §8.4), archive a medicine (keeps history), delete with Undo; deleted medicines stay in **Recently deleted** for 30 days with their history | Round trip identical; archived meds have no reminders; a backup with `everyN n:0`, 50 times a day or a 10,000-unit quantity is refused with nothing written; Restore after 10 days (FakeClock) brings back the medicine, schedules and logs; purge after 30 days at launch | MVP |
+| F18 | iOS horizon safety net: if the scheduling window (64-notification limit) runs out because the app wasn't opened, the last scheduled notification says "Open Meds to keep your reminders coming"; the health check and Today show "Scheduled until <time>" on iOS | With budget 60 and 12 notifications/day, the 60th slot is the safety notice and the health check shows the time of the last pending dose reminder | MVP |
 
 ## 5. Out of scope / later, and anti-features
 **Later:** multiple people/profiles (caregivers); cyclical schedules (21 on / 7 off) and tapering; iOS AlarmKit or
@@ -61,36 +63,49 @@ Critical Alerts (needs Apple entitlement approval); Apple Health / Health Connec
 - Never log medicine names (ENGINEERING §7); never put names in widgets (no widget in v1).
 
 ## 6. Screens
-1. **Today (home).** "Next reminder: 20:00" line (or "No reminders scheduled"), catch-up section (F10), slots
-   (time header, medicine rows with colour dot + name + dose text, Taken / Skip buttons, "Taken at 08:20" when done),
-   as-needed section with "Log a dose". Banners (one at a time, dismissible except safety ones): exact alarms off,
-   notifications off, time zone changed. Empty: "Add your first medicine" + one-line disclaimer ("Meds reminds you of
-   the schedule you enter. It doesn't give medical advice."). Error: DB failure → cause + "Export what we can".
+1. **Today (home).** `SerenityNavigationBar` destinations Today · Medicines · History; the labelled Settings gear sits
+   at the trailing end of the app bar on each (PLATFORM §5). "Next reminder: 20:00" line (or "No reminders scheduled"), always visible; it carries any
+   reminder problem as plain text ("Reminders are off", "Next reminder: 20:00 · may be a few minutes late",
+   "Scheduled until Thu 08:00" on iOS when the window is short) and tapping it opens the Reminder health check.
+   Catch-up section (F10), slots (time header, medicine rows with colour dot + name + dose text, Taken / Skip
+   buttons, "Taken at 08:20" when done), as-needed section with "Log a dose". Banners (one at a time, **all
+   dismissible**, each shown once per state change): exact alarms off, notifications off, time zone changed; after
+   dismissal the Next-reminder line keeps the fact (ANTI-FEATURES 22: no repeated pressure after a denial; people who
+   use Meds as a log only aren't nagged). Empty: "Add your first medicine" + one-line disclaimer ("Meds reminds you
+   of the schedule you enter. It doesn't give medical advice."). Error: DB failure → cause + "Export what we can".
+   **No unrequested supporter card** anywhere in Meds (decision 3): Support, Rate and Restore live only under
+   Settings → Support and rate.
 2. **Add/Edit medicine.** Name, strength, form, dose text/quantity, instructions, colour; Schedule section
    (`ScheduleEditor` times mode: times with per-time quantity, repeat, start/end or N days, as-needed switch);
    Reminders section (follow-ups count/interval; inherits defaults); Supply (1.0). Save → if first schedule on
    Android 12+ and exact alarms not granted: inline card "Allow exact reminders" → system page; returns and re-checks.
-3. **Dose sheet** (tap a dose or notification): Taken now, Taken at… (`TimeField`), Skip, Snooze, note.
+3. **Dose sheet** (tap a dose, or a notification's body or "Choose…" action, after unlock when App lock is on):
+   one row per medicine in the slot, each with Taken now, Taken at… (`TimeField`), Skip; Snooze for the slot; note.
 4. **Medicines list.** Active and archived, each with next dose and supply; reorder; archive/unarchive.
 5. **History.** `HistoryView` (Week/Month) with per-day logged/scheduled; day sheet; filter by medicine.
 6. **Reminder health check** (`ReminderStatusCard` expanded): each check with ✓/✗ text, fix buttons, test reminder,
    help on OEM battery settings (plain steps, no links needed).
 7. **Doctor report.** Date range (presets 30/90 days), optional name, include instructions switch, preview counts,
    "Share PDF", "Share CSV".
-8. **Lock screen** (F15): app name, "Unlock" button (system prompt), no content behind it.
-9. **Settings.** Reminder defaults (follow-ups, snooze length), Show names on the lock screen, App lock (+ timeout),
-   Reminder health check, Export/Import backup, Haptics, Appearance, Help (how reminders work on your phone; what we
-   don't do), Support, About (includes "not medical advice" line).
-10. **Permission states:** notifications denied → Today banner + health check; "Turn on" opens settings on that tap.
-    Exact alarms denied → note (F7). Biometrics unavailable / no device lock → App lock switch disabled with the reason.
+8. **Lock screen** (F15, core `AppLockGate`): app name, "Unlock" button (system prompt, device PIN allowed), no
+   content behind it; queued routes (notification, catch-up, restore) open after unlock; Back leaves the app.
+9. **Settings** (core adds Appearance, Haptics, Support and rate, Help and about; Help covers how reminders work on
+   your phone and what Meds doesn't do; About includes the "not medical advice" line). App rows (5): **Reminder
+   defaults** (one sheet: follow-ups count and interval, snooze length), **Show names on the lock screen**, **App
+   lock** (+ timeout), **Reminder health check**, **Back up** (sheet: Export, Import). "Recently deleted (n)" sits at
+   the bottom of the Medicines list when n > 0.
+10. **Permission states:** notifications denied → one dismissible Today banner, then the Next-reminder line says
+    "Reminders are off" and the health check holds "Turn on" (opens settings on that tap). Exact alarms denied → F7.
+    Biometrics unavailable / no device lock → App lock switch disabled with the reason. Haptics (core switch):
+    light confirmation on Taken.
 
 ## 7. Permissions and privacy
 | Permission | When asked | Denied → |
 | --- | --- | --- |
 | Notifications (Android 13+ `POST_NOTIFICATIONS`, iOS) | On saving the first scheduled medicine | Banner on Today: "Reminders are off"; logging works |
-| `SCHEDULE_EXACT_ALARM` (Android 12+; special access page) | Right after notifications, on the first save, with a one-line reason | Inexact reminders (may be late) + persistent note (PLATFORM §7.1; we don't claim `USE_EXACT_ALARM`: not an alarm-clock app) |
-| `RECEIVE_BOOT_COMPLETED` | — | n/a (re-schedules after reboot) |
-| `USE_BIOMETRIC` (added by local_auth) | Only when the user turns on App lock | Lock unavailable; app works |
+| `SCHEDULE_EXACT_ALARM` (Android 12+; special access page) | Inline card after the first save; the user taps "Allow exact reminders" (never a dialog chained to the notification prompt) | Inexact reminders (may be late): banner once, then the note on the Next-reminder line and in the health check (PLATFORM §7.1; we don't claim `USE_EXACT_ALARM`: not an alarm-clock app) |
+| `RECEIVE_BOOT_COMPLETED` (derived from `notify.system_changes`, not declared) | — | n/a (re-schedules after reboot) |
+| `USE_BIOMETRIC` (derived from the `local_auth` allowlist entry, not declared) | Only when the user turns on App lock | Lock unavailable; app works |
 | iOS `NSFaceIDUsageDescription` | First unlock with Face ID | Falls back to passcode |
 | iOS Time Sensitive Notifications capability | — (entitlement; user can turn it off in Settings) | Normal-level notifications |
 No `USE_FULL_SCREEN_INTENT`, no `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, no DND override. `network: false`.
@@ -99,7 +114,8 @@ Play **Health apps declaration: Medication and Treatment Management** ([Play Hel
 Play exact-alarm: none needed for `SCHEDULE_EXACT_ALARM`. App Store: Data Not Collected; Health & Fitness category;
 description and screenshots make no medical claims. Data at rest: app sandbox + OS file encryption; no extra DB
 encryption (MASVS L1; adding SQLCipher would mean a new native dependency for little gain since the lock covers
-the "someone has my unlocked phone" case).
+the "someone has my unlocked phone" case). The database is in Android Auto Backup and iOS backups so a history
+survives a phone change; Help and the privacy page say so in one line (maintainer question 5).
 
 ## 8. Implementation plan
 ### 8.1 Architecture
@@ -110,12 +126,17 @@ domain/planning/    DosePlanner: (schedules, logs, now, tz, horizon) → due dos
                     (slots grouped by minute; follow-ups; refill reminder; iOS safety-net slot)
 domain/report/      ReportBuilder (pure: range → ReportModel rows/counts), CsvReport (serenity_text CsvWriter)
 domain/use_cases/   LogDose, SnoozeSlot, SkipDose, Refill (single write path for UI, notification actions)
-data/services/      MedsDatabase (serenity_db), PdfReportRenderer (app-direct `pdf`), AppLockService (local_auth),
-                    PrivacyScreen (native: recents preview hiding)
+data/services/      MedsDatabase (serenity_db via the injected `DatabaseOpener`), ReportRenderer (kit `serenity_pdf`
+                    `PdfReportBuilder`), LocalAuthAuthenticator (local_auth adapter implementing core's authenticator
+                    interface for `AppLockGate`), PrivacyScreen (native: recents preview hiding)
 data/repositories/  MedicationRepository, ScheduleRepository, DoseLogRepository, SupplyRepository, ReminderSettingsRepository
-ui/today/ ui/medicine/ ui/dose/ ui/history/ ui/health_check/ ui/report/ ui/lock/ ui/settings/
-background/         entrypoints: notification actions (Taken, Snooze), time/boot change → reconcile
+ui/today/ ui/medicine/ ui/dose/ ui/history/ ui/health_check/ ui/report/ ui/settings/   (lock screen: core AppLockGate)
+(entrypoints)       generated by `serenity_tool sync` (path per PLATFORM, treated like main.dart): notification actions
+                    (Taken, Snooze) and system changes, each `BackgroundTask.run(buildDeps: MedsDeps.background,
+                    body: …)` calling `LogDose`/`SnoozeSlot` or reconcile
 ```
+`DosePlanner`, the VMs and the use cases take the `serenity_time` `Clock`; the lock timeout uses core's monotonic
+elapsed-time source, never wall time. Preferences are core `PrefKey`s (`meds.v1.*`).
 **Invariant:** after any write, launch, resume, notification response, boot, package update, exact-alarm permission
 change, time or time-zone change: `RollingScheduler.reconcile(DosePlanner.next(horizon))`. Pending notifications
 are derived state, never the source of truth; the DB is. A reconcile is idempotent and cheap.
@@ -138,12 +159,17 @@ are derived state, never the source of truth; the DB is. A reconcile is idempote
   mismatch is visible; the health check compares plan vs pending and offers "Repair reminders" (forced reconcile).
 - **Channels:** "Medication reminders" (high importance, default sound, private lockscreen visibility, public
   version generic, category `reminder`), "Refill reminders" (default importance). iOS: interruption level
-  time-sensitive; category with Taken/Snooze actions; `authenticationRequired` for Taken when App lock is on.
+  time-sensitive; category with Taken/Snooze/Choose… actions. Taken and Snooze require device authentication when
+  App lock is on or names are shown on the lock screen: iOS `authenticationRequired`, Android 12+
+  `setAuthenticationRequired(true)` (F16).
 - **Tests:** pure planner tests with `FakeClock` across DST gaps/overlaps, tz changes, end-of-course, every-N-days,
-  follow-up cancellation, budget truncation; repository tests; integration tests on the emulator with
-  `adb shell dumpsys deviceidle force-idle` and a reboot step for boot rescheduling; a manual device protocol in
-  `docs/reliability.md` (reference phones, Doze, OEM battery saver, airplane mode, 7-day soak) run before every release.
-  **Patrol** for the notification-shade action tests needs an ADR (ENGINEERING §12) — proposed in MED-0.
+  follow-up cancellation, budget truncation; repository tests; background actions through `BackgroundHarness`
+  (`fireNotificationAction`) in emulator integration tests; system events (`BOOT_COMPLETED`,
+  `MY_PACKAGE_REPLACED`, `TIMEZONE_CHANGED`, `TIME_SET`, exact-alarm permission change, `dumpsys deviceidle
+  force-idle`) through the two-phase `system-events: true` host step of `integration-test.yml`; a manual device
+  protocol in `docs/reliability.md` (reference phones, real reboot, notification-shade taps, Doze, OEM battery
+  saver, airplane mode, 7-day soak) run before every release. No meds-only Patrol ADR: meds follows the org-wide
+  runner decision (PLATFORM ARC-04); if Patrol is adopted there, the permission-dialog tests use `runner: patrol`.
 
 ### 8.3 Shared packages and new shared pieces
 Uses `serenity_core`, `serenity_time` (**DayKey/DailySeries**, **Recurrence** — PLT-42), `serenity_text` (**CsvWriter** — PLT-29), `serenity_ui` (W1, W5 `BarChart`, W9
@@ -161,13 +187,18 @@ Uses `serenity_core`, `serenity_time` (**DayKey/DailySeries**, **Recurrence** �
    (read-only `PowerManager.isIgnoringBatteryOptimizations`) + `openBatterySettings()` (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`,
    no special permission). Users: meds (all), habits/water (actions, public version, channel state).
 3. `RollingScheduler` priorities (`Occurrence.priority`) so the budget drops follow-ups and refills before doses.
-4. A reusable **`AppLock`** could live in core later; v1 keeps it in the app (one user), behind an interface, so it can move.
+4. **`AppLockGate`** in core (decision 15): sits above the Navigator; routes from notification payloads, catch-up,
+   banners, deep links and process-death restore are queued and pushed only after unlock; monotonic timeout; cancel,
+   lockout and errors keep it locked. Meds supplies the `local_auth` adapter (app-direct, so `USE_BIOMETRIC` stays out
+   of apps without a lock).
+5. **`RollingScheduler` window report** (shared with habits and water, requested): reconcile returns the time of
+   the last kept occurrence for the "Scheduled until" line.
 
 ### 8.4 Data model (serenity_db v1)
 ```sql
 CREATE TABLE medications (id TEXT PRIMARY KEY, name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 80),
   strength TEXT, form TEXT NOT NULL, dose_text TEXT NOT NULL, instructions TEXT, color INTEGER NOT NULL,
-  as_needed INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL, archived_at INTEGER,
+  as_needed INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL, archived_at INTEGER, deleted_at INTEGER,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE schedules (id TEXT PRIMARY KEY, med_id TEXT NOT NULL REFERENCES medications(id) ON DELETE CASCADE,
   recurrence TEXT NOT NULL,          -- JSON Recurrence (serenity_time), times as minutes-of-day
@@ -184,32 +215,47 @@ CREATE TABLE snoozes (slot_local TEXT PRIMARY KEY, until INTEGER NOT NULL);   --
 ```
 "Not logged" is derived (planned dose with no log), never stored, so changing a schedule doesn't rewrite history;
 schedule edits apply from the edit day forward (old doses keep their logs; plan uses the schedule version valid on
-that day — `schedules` rows are versioned by `start_day`/`end_day` splits on edit). Settings in `KeyValueStore`
-(`meds.v1.*`: snooze length, lock, lock timeout, show names). Export: all tables except `snoozes`.
+that day — `schedules` rows are versioned by `start_day`/`end_day` splits on edit). Settings as core `PrefKey`s
+(`meds.v1.*`: snooze length, lock, lock timeout, show names, dismissed banner states). Export: all tables except
+`snoozes`. Delete sets `deleted_at` (reminders cancelled by reconcile, history kept); Restore clears it; rows older
+than 30 days are hard-deleted at launch.
+**Value limits** (repositories and `EnvelopeMigrator` before the import preview; PLATFORM SEC-07): the `recurrence`
+column goes through `Recurrence.fromJson` (`Result`, `"v"`-tagged; `n` 1–365, ≤ 24 times per day, minutes 0–1439,
+weekdays non-empty subset of 1–7, anchors within ±100 years); quantities 0 < q ≤ 1,000 per time; followups 0–3 and
+`followup_every_min` ∈ {10, 15, 30, 60}; supply `on_hand` 0–100,000, `low_at` ≤ `on_hand` bound, `remind_minutes`
+0–1439; text fields within their column limits (name ≤ 80, strength ≤ 40, dose text ≤ 80, instructions ≤ 500,
+note ≤ 200); `start_day ≤ end_day`; ≤ 200 medications, ≤ 500,000 dose logs. Fuzz tests add semantic mutations
+(zero, negative, huge, empty lists). A refused file shows "This backup has values Meds can't use" and writes
+nothing; the planner also caps occurrences per reconcile, so no stored value can stall scheduling.
 
 ### 8.5 Doctor report (F14)
-`ReportBuilder` (pure, unit-tested) → `PdfReportRenderer` with the `pdf` package: A4/Letter by locale, header
-"Medication report · <range> · generated <date> by Meds (entered by the patient)", optional name, medicines table,
-daily log table, totals. Embedded **Noto Sans** regular + bold (OFL-1.1, credited in NOTICE) so any typed name renders
-and text stays searchable (built-in PDF fonts only cover Latin-1). Temp files in cache dir, deleted after the share
-sheet closes. CSV via `CsvWriter`.
+`ReportBuilder` (pure, unit-tested) → `ReportRenderer` on kit `serenity_pdf` `PdfReportBuilder` (the pure-Dart
+writer on `pdf`, decision 8): A4/Letter from `PageSizeDefaults`, header "Medication report · <range> · generated
+<date> by Meds (entered by the patient)", optional name, medicines table, daily log table, totals. Embedded **Noto
+Sans** regular + bold (OFL-1.1, entry in `assets/ASSETS.yaml`, NOTICE block generated from it) so any typed name
+renders and text stays searchable (built-in PDF fonts only cover Latin-1). Report files go to `WorkDir.session()`
+and are removed by `cleanAllOnLaunch` at the next launch (deleting on sheet close can break the receiving app's
+read). The F14 test extracts text with `PdfTextOracle` from `serenity_pdf/testing.dart` (requested: PDFium moved out
+of kit, so the oracle needs another backing; see the resolution log). CSV via `CsvWriter`.
 
 ### 8.6 Third-party packages
 | Package | Version | Publisher | Licence | GMS/Firebase/network | Why |
 | --- | --- | --- | --- | --- | --- |
-| `local_auth` (+ `local_auth_android` 2.4.0) | 3.0.4 | flutter.dev | BSD-3 | none; adds `USE_BIOMETRIC` | App lock; already pre-listed for meds in PLATFORM §2.2 |
-| `pdf` | 3.14.0 (2026-12-18) | nfet.net (verified) | Apache-2.0 | pure Dart (deps: xml, bidi, image, crypto, archive, barcode, vector_math, path_parsing); no network | Text PDF report; `serenity_pdf` (pdfrx) can compose/render but not lay out text |
-Both go into `platform.yaml` `app_direct_dependencies` (`local_auth: [meds]`, `pdf: [meds]`) and `serenity_versions`.
-If a second app needs text PDFs, `pdf` moves into `serenity_pdf` as `PdfReportBuilder`. `local_auth` needs
-`MainActivity : FlutterFragmentActivity` (managed by sync for this app).
+| `local_auth` (+ `local_auth_android` 2.4.0) | 3.0.4 | flutter.dev | BSD-3 | none; adds `USE_BIOMETRIC` | App lock adapter for core `AppLockGate`; already pre-listed for meds in PLATFORM §2.2 |
+`local_auth` goes into `platform.yaml` `app_direct_dependencies` (`local_auth: [meds]`) and `serenity_versions`.
+The `pdf` package is no longer app-direct: it is inside kit `serenity_pdf` (decision 8), so the `pdf: [meds]`
+allowlist line is removed. `local_auth` needs `MainActivity : FlutterFragmentActivity` (managed by sync for this app).
 
 ### 8.7 Platform-specific
 Android: receivers via kit (item 1), `setRecentsScreenshotEnabled(false)` when locked (API 33+, ~10 lines Kotlin;
 below 33 nothing, documented — no `FLAG_SECURE`, so users can still screenshot their own schedule). iOS: privacy
 overlay on `inactive` when locked; Time Sensitive capability (needs the Apple account); notification category with
-actions. `serenity.yaml`: `capabilities: [db, notify, permissions, time, text]`, `permissions: {android: [POST_NOTIFICATIONS,
-SCHEDULE_EXACT_ALARM, RECEIVE_BOOT_COMPLETED, USE_BIOMETRIC], ios: [NSFaceIDUsageDescription]}`,
-`android: {exact_alarm: schedule}`, `notify: {system_changes: true}`, `ios: {time_sensitive: true}`, size budget first measure + 10% (Noto fonts ≈ +0.6 MB).
+actions. `serenity.yaml`: `capabilities: [db, notify, permissions, time, text, pdf, files]`, `haptics: true`,
+`permissions: {android: [POST_NOTIFICATIONS], ios: [NSFaceIDUsageDescription]}` (`SCHEDULE_EXACT_ALARM` derived from
+`exact_alarm: schedule`, `RECEIVE_BOOT_COMPLETED` from `notify.system_changes`, `USE_BIOMETRIC` from the `local_auth`
+allowlist entry), `android: {exact_alarm: schedule}`, `notify: {system_changes: true}`, `ios: {time_sensitive: true}`,
+`app_lock: true` (core `AppLockGate` on), size budget first measure + 10% (Noto fonts ≈ +0.6 MB). Kit receivers are
+`exported="false"` (PLATFORM SEC-08).
 
 ## 9. Risks and unknowns
 1. **A missed reminder can hurt someone.** Mitigations above (exact alarms, follow-ups, visible next reminder,
@@ -233,26 +279,30 @@ SCHEDULE_EXACT_ALARM, RECEIVE_BOOT_COMPLETED, USE_BIOMETRIC], ios: [NSFaceIDUsag
 
 ## 10. Plan items
 Kit prerequisites (PLATFORM round 2 ids): PLT-33, PLT-35 (incl. §8.3 item 2 content fields and item 3 priorities), PLT-21, PLT-43 (W9),
-PLT-44, PLT-45 (§8.3 item 1, status card), PLT-42, PLT-29, PLT-46, PLT-52.
+PLT-44 (incl. `BackgroundTask.run`, `BackgroundHarness`), PLT-45 (§8.3 item 1, status card, window report), PLT-42 (incl. `Recurrence` limits and `"v"`), PLT-29, PLT-46, PLT-52; `serenity_pdf` writer with `PdfReportBuilder` and `PdfTextOracle` (decision 8); core `AppLockGate` (decision 15); the `system-events` input of `integration-test.yml`.
+**Every item adds its strings in en, pt (Brazilian) and es (neutral Latin American) in the same PR and writes the
+integration test for its own ACs; MED-13 keeps only the native-speaker review of medical wording and the listing.**
 | Id | Item | Done when |
 | --- | --- | --- |
-| MED-0 | Spike: exact vs inexact delivery under forced Doze on the reference phone; tz change with app killed; iOS wall-clock trigger + 64 cap; Patrol ADR draft | `docs/decisions/0002-reliability.md` with measurements; go/no-go for `exactAllowWhileIdle` |
+| MED-0 | Spike: exact vs inexact delivery under forced Doze on the reference phone; tz change with app killed; iOS wall-clock trigger + 64 cap | `docs/decisions/0002-reliability.md` with measurements; go/no-go for `exactAllowWhileIdle` |
 | MED-1 | Repo from template, serenity.yaml, PRODUCT.md (F1–F18), `docs/reliability.md` protocol | CI green |
 | MED-2 | Domain: Schedule/Recurrence mapping, DosePlanner (slots, follow-ups, courses, every-N, DST, tz, budget priorities, safety net) | 100% coverage; fixture table of 40+ cases |
 | MED-3 | DB v1 + repositories (versioned schedules) + migration fixtures | Repo tests incl. edit-forward semantics |
 | MED-4 | Add/Edit medicine + schedule editor (times mode, quantities, course) | F1, F2 ACs; goldens; a11y |
-| MED-5 | Today + dose sheet + Undo + catch-up + as-needed | F3, F4, F10, F11 ACs |
-| MED-6 | Reminders: permission flow, exact-alarm flow, reconcile everywhere, grouped slot notifications, follow-ups, public version | F5–F7, F16 ACs with FakeNotifier |
-| MED-7 | Background actions (Taken, Snooze) + system-change reconcile | F5 (background), F9 ACs on emulator |
+| MED-5 | Today + dose sheet + Undo + catch-up + as-needed; Next-reminder line with status text; dismissible banners | F3, F4, F10, F11 ACs; banner dismissal test |
+| MED-6a | Notification permission + channels + grouped slot notifications ("Taken (n)", "Choose…") + public version + authentication flags | F5 (foreground), F16 ACs with FakeNotifier |
+| MED-6b | Exact-alarm state flow (inline card) + late note on the Next-reminder line and health check | F7 AC |
+| MED-6c | Follow-ups + reconcile on every trigger (launch, resume, write, response, system change, import) | F6 AC; reconcile trigger table test |
+| MED-7 | Background actions (Taken, Snooze) via `BackgroundTask.run` + system-change reconcile | F5 (`BackgroundHarness`), F9 (`system-events` two-phase test) ACs on emulator |
 | MED-8 | Reminder health check + test reminder + repair | F8 AC |
-| MED-9 | iOS budget + safety-net slot | F18 AC |
+| MED-9 | iOS budget + safety-net slot + "Scheduled until" | F18 AC |
 | MED-10 | History with `HistoryView` + day sheet | F13 AC |
-| MED-11 | Medicines list, archive, delete Undo, backup export/import | F17 AC |
-| MED-12 | Settings, Help ("how reminders work on your phone", "what Meds doesn't do"), About disclaimer | goldens; copy reviewed against anti-features |
-| MED-13 | l10n pt/es (medical wording reviewed by a native speaker before release), listing without claims, store answers, icon | **MVP done**; device protocol run 1 logged |
+| MED-11 | Medicines list, archive, delete Undo, Recently deleted, backup export/import with value limits | F17 AC; semantic-mutation fuzz cases refused with no write |
+| MED-12 | Settings (5 app rows), Help ("how reminders work on your phone", "what Meds doesn't do", backups line), About disclaimer | goldens; copy reviewed against anti-features |
+| MED-13 | Native-speaker review of medical wording in pt and es, listing without claims, store answers, icon | **MVP done**; device protocol run 1 logged |
 | MED-14 | Supply + refill reminders | F12 AC |
-| MED-15 | Doctor report (ReportBuilder, PDF with Noto, CSV) | F14 AC; PDF text extraction test finds every row |
-| MED-16 | App lock + recents hiding | F15 AC |
+| MED-15 | Doctor report (ReportBuilder, `serenity_pdf` `PdfReportBuilder` with Noto, CSV, `WorkDir.session()` files) | F14 AC (`PdfTextOracle` finds every row) |
+| MED-16 | App lock on core `AppLockGate` + `local_auth` adapter + recents hiding | F15 AC (every route, monotonic timeout, each auth outcome) |
 | MED-17 | 1.0 RC: DELIGHT pass, 7-day device soak per `docs/reliability.md`, restore test | Release PR ✅ |
 
 ## 11. Questions for the maintainer
@@ -267,3 +317,8 @@ PLT-44, PLT-45 (§8.3 item 1, status card), PLT-42, PLT-29, PLT-46, PLT-52.
    Recommended: **yes**: matches what Apple Health and most users expect; the option can come later.
 4. **App lock optional and off by default; no database encryption?** Recommended: **yes**: the lock covers someone
    holding your unlocked phone; OS encryption covers the rest; SQLCipher would add a native dependency for little gain.
+5. **Keep meds data in Android Auto Backup and iCloud backup (restored on a new phone), with one line in Help and
+   Privacy saying so?** Recommended: **yes**. Losing a medication history on a phone change is the bigger harm;
+   Android backups are end-to-end encrypted with the screen lock on Android 9+, and export stays the user's own act.
+6. **No unrequested supporter card in Meds (Support, Rate and Restore only in Settings)?** Recommended: **yes**
+   (PLATFORM question; decision 3 already applies it here). Asking for money next to dose actions feels wrong.

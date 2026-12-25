@@ -1,4 +1,6 @@
-# water: spec v1 (draft, 2026-12-25)
+# water: spec v2 (round-1 findings resolved, 2026-12-25)
+
+Round-1 resolutions: `reviews/round1/resolution-data.md`. Cross-app decisions applied: `reviews/round1/DECISIONS-round1.md`.
 
 ## 1. Summary
 Log a drink in one tap, see progress toward a goal you set, and get gentle reminders only within the hours you
@@ -24,18 +26,19 @@ goal**. Ours: any goal, in ml or fl oz, and reminders that respect quiet hours.
 ## 4. Feature list v1.0
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
-| F1 | Home: today's total vs goal (`ProgressBarGoal` + big readout), quick-add chips for the user's cup sizes, today's log | Tap "250 ml" → total +250, entry appears in the log, haptic `success`, snackbar with Undo | MVP |
-| F2 | Own goal and unit: ml or US fl oz (default from locale: en-US → oz), goal 250–10,000 ml | Set 2,500 ml → progress "40%" after 1,000; switch to oz shows 84.5 oz, stored values unchanged | MVP |
+| F1 | Home: today's total vs goal (`ProgressBarGoal` + big readout), quick-add chips for the user's cup sizes (chips wrap, never scroll sideways), today's log | Tap "250 ml" → total +250, entry appears in the log, haptic `success`, core `SerenityToast` with Undo (accessibility timeout, decision 4); at 320 dp × 2.0 text all 6 chips + "Other amount" stay visible on wrapped lines (golden) | MVP |
+| F2 | Own goal and unit: ml or US fl oz (default from kit `RegionDefaults.volume`: en-US → oz), goal 250–10,000 ml; the goal is editable from Today ("of 2,000 ml" is a labelled button "Change goal") | Set 2,500 ml → progress "40%" after 1,000; switch to oz shows 84.5 oz, stored values unchanged; tapping "of 2,000 ml" opens the goal sheet | MVP |
 | F3 | Cup sizes: up to 6 chips, add/edit/delete/reorder, defaults 150/250/500 ml (or 8/12/16 oz) | Edited chips persist; chip labels use locale numbers | MVP |
 | F4 | Custom amount and edit/delete any entry (amount and time), Undo | Edit yesterday 21:40 → 23:50 keeps it on yesterday; delete → Undo restores | MVP |
 | F5 | Reminders within the user's hours: start, end, interval (30–240 min), days of week | Window 09:00–21:00, every 90 min, Mon–Fri → pending reminders only inside the window on those days | MVP |
-| F6 | Reminders follow your last drink: next reminder = max(next slot, last drink + interval) | Drink at 10:05 with 90 min interval → next reminder 11:35, not 10:30 | MVP |
+| F6 | Reminders follow your last drink: after a drink today, reminders run **every interval from the last drink, clipped to the window** (they don't snap back to the grid); before the first drink of the day they follow the grid from the window start | Window 09:00–21:00, 90 min: no drink → 09:00, 10:30, 12:00…; drink at 10:05 → 11:35, 13:05, 14:35, 16:05, 17:35, 19:05, 20:35 (22:05 is past the 21:00 end); a drink at 20:00 → none left today (21:30 is outside); table test with these cases plus DST days | MVP |
 | F7 | Reminders stop for the day once the goal is reached | Log to goal → today's remaining reminders are cancelled; tomorrow's remain | MVP |
-| F8 | "+<default cup>" action on the reminder, works without opening the app | Background handler adds the entry, reschedules (F6/F7), and the notification is dismissed | MVP |
+| F8 | "+<default cup>" action on the reminder, works without opening the app | Integration test: `BackgroundHarness.fireNotificationAction(id, 'add_default')` runs the registered entrypoint (a `BackgroundTask.run` body calling `LogIntake`); after resume the entry is in the log, `pending()` reflects F6/F7, and the notification is gone. The real shade tap is a row in the manual release protocol | MVP |
 | F9 | History: `HistoryView` with goal line (per-day goal), days at goal, daily average | Fixture month → average and days-at-goal correct; goal changes don't rewrite past days | MVP |
-| F10 | Export CSV (entries; daily totals) and JSON backup; import JSON | Round trip restores identical rows; CSV escaped | MVP |
-| F11 | Android widget: progress + one "+cup" button (default cup) | Tap on widget adds the entry; app shows it on resume | 1.0 |
-| F12 | Reminder status card (reminder text has no personal data, so no lock-screen hiding option) (permission, channel on, next reminder, test reminder) | Denied notifications → card says reminders are off with "Turn on" | MVP |
+| F10 | Export CSV (entries; daily totals) and JSON backup; import JSON with value limits (§8.3) | Round trip restores identical rows; CSV escaped; a backup with `every: 0`, a 50,000 ml entry or an inverted window is refused with nothing written | MVP |
+| F11 | Android widget: progress + one "+cup" button (default cup) | Integration test: `BackgroundHarness.fireWidgetAction(uri)` adds the entry and the app shows it on resume; the real widget tap is in the manual release protocol | 1.0 |
+| F12 | Reminder status card (reminder text has no personal data, so no lock-screen hiding option) (permission, channel on, next reminder, test reminder, iOS "Scheduled until…") | Denied notifications → card says reminders are off with "Turn on" | MVP |
+| F14 | iOS reminder window: when the 60-notification budget ends the scheduled window, the Reminders screen shows "Scheduled until Thu 21:00" and the last reminder in the window reads "Reminders pause after this one. Open Water or log a drink to keep them coming." | With budget 60 and 25 reminders/day, the 60th pending reminder carries that text and the screen shows its time; logging a drink or opening the app rolls the window | MVP |
 | F13 | iOS widget (WidgetKit; interactive on iOS 17+) | After the Apple account (PLATFORM Q4) | 1.0 |
 
 ## 5. Out of scope / later, and anti-features
@@ -51,23 +54,29 @@ types (coffee, tea) with labels only; Wear OS/watch complications.
 - No guilt copy ("You're dehydrated!"). Reminder text is neutral and fixed: "Time for some water" (localized).
 
 ## 6. Screens
-1. **Today (home).** `BigReadout` "1,250 ml" + "of 2,000 ml", `ProgressBarGoal`, `QuickAddChips` (cup sizes +
-   "Other amount"), today's log list (time, amount, swipe or button to delete, tap to edit). States: **empty day**
+1. **Today (home).** App bar: title, labelled Settings gear at the trailing end (PLATFORM §5); Today and History
+   are the two `SerenityNavigationBar` destinations. `BigReadout` "1,250 ml" + the button "of 2,000 ml" (label
+   "Change goal", opens the goal sheet), `ProgressBarGoal`, `QuickAddChips` (cup sizes + "Other amount", in a
+   `Wrap`), today's log list (time, amount, swipe or button to delete, tap to edit). States: **empty day**
    ("No drinks logged today" + the chips are the action), **goal reached** (quiet "Goal reached" line; reminders
    stopped for today note), **error** (DB error, cause + Try again). Inline tip about reminders until closed.
+   **Supporter card** (decision 3): `isIdle` true only when Today is visible, no sheet is open, and ≥ 2 s have passed
+   (injected `Clock`) since the last log's Undo toast closed; slot below today's log.
 2. **Amount sheet.** `NumberField` with unit, time `TimeField` (defaults to now), Save / Delete (edit).
 3. **History.** `HistoryView` (week/month/year bars with goal line); tap a day → that day's entries (editable).
 4. **Reminders.** Switch, start/end `TimeField`s, interval `Stepper` (15 min steps), weekdays toggles
    (`ScheduleEditor` in window mode), "Stop for the day at goal" switch (default on),
-   `ReminderStatusCard`. Permission denied state: card + "Turn on" on next tap.
-5. **Settings.** Goal, Units, Cup sizes editor (reorder with buttons), Reminders entry, Export, Import, Haptics, Appearance, Help, Support, About.
+   `ReminderStatusCard` (on iOS with "Scheduled until…", F14). Permission denied state: card + "Turn on" on next tap.
+5. **Settings** (core adds Appearance, Haptics, Support and rate, Help and about). App rows (5): **Goal**, **Units**,
+   **Cup sizes** (editor, reorder with buttons), **Reminders** (opens screen 4), **Back up** (sheet: Export CSV,
+   Export JSON, Import).
 6. **Widget (Android).** "1,250 / 2,000 ml", bar, "+250 ml" button; small variant shows only the bar and button.
 
 ## 7. Permissions and privacy
 | Permission | When asked | Denied → |
 | --- | --- | --- |
 | Notifications (Android 13+ / iOS) | When the user turns reminders on | Reminders off with the status card; logging works |
-| `RECEIVE_BOOT_COMPLETED` | — | Restores reminders after reboot (`notify.system_changes: true`) |
+| `RECEIVE_BOOT_COMPLETED` (derived from `notify.system_changes: true`, not declared) | — | Restores reminders after reboot |
 No exact alarms: inexact is fine (PLATFORM §7.1; a reminder a few minutes late is harmless). `network: false`.
 **Store answers:** Data safety: none collected. Play Health apps declaration: **Nutrition and weight management**
 or Activity and Fitness — pick the category Play's form lists for intake tracking **(verify the exact category name
@@ -81,11 +90,15 @@ domain/reminders/  ReminderPlanner: (plan, today's intakes, goal, now, tz) → I
                    (applies F6 "after last drink" and F7 "stop at goal" to today; plain IntervalWindow for later days)
 domain/units/      VolumeFormatter (ml ↔ US fl oz, 29.5735 ml; rounding for display only; storage always integer ml)
 domain/use_cases/  LogIntake (one write path for UI, notification action and widget), EditIntake, DeleteIntake
-data/services/     WaterDatabase (serenity_db)
-data/repositories/ IntakeRepository, GoalRepository, CupRepository, ReminderRepository (KeyValueStore)
+data/services/     WaterDatabase (serenity_db, opened through the injected `DatabaseOpener`)
+data/repositories/ IntakeRepository, GoalRepository, CupRepository, ReminderRepository (core `PrefKey`s)
 ui/today/ ui/history/ ui/reminders/ ui/settings/
-background/        entrypoints for notification action and widget tap → LogIntake → reconcile → widget refresh
+(entrypoints)      generated by `serenity_tool sync` (path per PLATFORM, treated like main.dart by the layer policy):
+                   each is `BackgroundTask.run(buildDeps: WaterDeps.background, body: (d) => d.logIntake(cupMl))`,
+                   so water writes only `buildDeps` and the use case → reconcile → widget refresh
 ```
+`ReminderPlanner`, the VMs (2 s idle rule, toast timing) and `LogIntake` take the `serenity_time` `Clock`; no
+`Timer`/`DateTime.now()` outside `SystemClock`.
 After every write (any path): `RollingScheduler.reconcile(ReminderPlanner.next(...))` and
 `HomeWidgetBridge.publish('today', {ml, goalMl, cupMl}) + refresh()`.
 
@@ -93,8 +106,9 @@ After every write (any path): `RollingScheduler.reconcile(ReminderPlanner.next(.
 `serenity_core`, `serenity_time` (**DayKey/DailySeries/SeriesStats**, **`IntervalWindow` recurrence** — PLT-42), `serenity_text`
 (**CsvWriter** — PLT-29), `serenity_ui` (W5 `BarChart`, `Stepper`; W9 `ProgressBarGoal`, `QuickAddChips`, `ScheduleEditor`
 window mode, `TimeField`; **`HistoryView`** — PLT-46), `serenity_db`, `serenity_notify` (Notifier, RollingScheduler,
-**background handler, system-change handler, ReminderStatusCard** — PLT-44/PLT-45), `serenity_permissions`, `serenity_homewidget`
-(+ interactive action handler, PLT-44). All defined in habits.md §8.3; nothing water-only goes into kit.
+**background handler, system-change handler, ReminderStatusCard, `BackgroundHarness`** — PLT-44/PLT-45),
+`serenity_permissions`, `serenity_homewidget` (+ interactive action handler, PLT-44), core `BackgroundTask.run`,
+`PrefKey`, `RegionDefaults` (requested). All defined in habits.md §8.3; nothing water-only goes into kit.
 `ScheduleEditor` needs a **window mode** (start, end, every, weekdays) besides habits/meds' times mode — part of
 the W9 component, noted for PLT-43.
 
@@ -107,47 +121,60 @@ CREATE TABLE goals (effective_day TEXT PRIMARY KEY, ml INTEGER NOT NULL CHECK(ml
 CREATE TABLE cups (id TEXT PRIMARY KEY, ml INTEGER NOT NULL, position INTEGER NOT NULL);
 ```
 `day` is the local date at logging (edits that change the time recompute it). The goal for a day is the latest
-`effective_day ≤ day`. Reminder plan and unit in `KeyValueStore` (`water.v1.reminders` JSON, `water.v1.unit`).
-Export: all three tables + reminder plan. CSV: `date,time,ml` and daily `date,total_ml,goal_ml`.
+`effective_day ≤ day`. Reminder plan and unit as core `PrefKey`s (`water.v1.reminders` JSON with `"v":1`,
+`water.v1.unit`). Export: all three tables + reminder plan. CSV: `date,time,ml` and daily `date,total_ml,goal_ml`.
+**Value limits** (repositories and `EnvelopeMigrator` before the import preview; SEC-07): entry 1–5,000 ml, goal
+250–10,000 ml, ≤ 6 cups of 1–2,000 ml, window start < end within 00:00–23:59, interval 30–240 min (the kit
+`IntervalWindow` limit of 1 min–24 h is the outer guard), weekdays a non-empty subset of 1–7, `at` within ±100 years,
+≤ 200,000 entries; fuzz tests add semantic mutations.
 
 ### 8.4 Notifications
 One channel "Water reminders" (default importance, no sound override). Content fixed and neutral, with one action
 `add_default` ("+250 ml", localized number). Notification ids from RollingScheduler. Budget: window 09–21 every
 30 min = 25/day → 2 days on iOS within the 60 budget; reconciling on each log/open keeps it rolling. If the app isn't
-opened and nothing is logged for the whole horizon, reminders stop; acceptable for water (stated in Help), not for meds.
+opened and nothing is logged for the whole horizon, reminders stop, so the end is never silent (F14): the last kept
+reminder carries "Reminders pause after this one. Open Water or log a drink to keep them coming." and the Reminders
+screen shows "Scheduled until…" from `RollingScheduler`'s reported window end (requested from PLATFORM; shared with
+habits and meds). The note rides on a reminder the user set, so no extra notification exists (ANTI-FEATURES 24).
 
 ### 8.5 Third-party packages
 None app-direct; kit plugins only (sqflite, flutter_local_notifications, timezone, flutter_timezone, home_widget,
 permission_handler). No GMS, no network.
 
 ### 8.6 serenity.yaml
-`capabilities: [db, notify, permissions, homewidget, time, text]`, `permissions: {android: [POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED]}`,
-`android: {exact_alarm: none}`, `notify: {system_changes: true}`, `homewidget: {android: [today_water]}`, size budget first measure + 10%.
+`capabilities: [db, notify, permissions, homewidget, time, text]`, `haptics: true`, `permissions: {android: [POST_NOTIFICATIONS]}`,
+`android: {exact_alarm: none}`, `notify: {system_changes: true}` (derives `RECEIVE_BOOT_COMPLETED`),
+`homewidget: {android: [today_water]}`, size budget first measure + 10%. `HomeWidgetBackgroundReceiver` and the kit
+receivers are `exported="false"` (PLATFORM SEC-08).
 
 ## 9. Risks and unknowns
 1. **Background writes** from notification action and widget: same as habits risk 1 (PLT-44 spike covers both).
 2. **Inexact delivery and OEM killers:** a reminder can be 10+ minutes late or dropped on aggressive OEMs; low stakes,
    the status card explains.
 3. **"Stop at goal" from a background log** needs reconcile to run in the background isolate (cancel ids) — covered
-   by the same handler; test on emulator.
+   by the same `BackgroundTask.run` body; `BackgroundHarness` integration test logs to goal and asserts today's
+   remaining ids are gone.
 4. **Unit conversions:** US fl oz only (not imperial 28.41 ml); UK users default to ml. State "US fl oz" in Settings.
-5. **iOS 64-notification limit** with short intervals: see §8.4; reminders stop if the app is ignored for days.
+5. **iOS 64-notification limit** with short intervals: see §8.4 and F14; reminders pause if the app is ignored for
+   days, and the last reminder plus the "Scheduled until" line say so.
 
 ## 10. Plan items
-Kit prerequisites (PLATFORM round 2 ids): PLT-33, PLT-35, PLT-42, PLT-43 (+ `ScheduleEditor` window mode), PLT-44, PLT-45, PLT-46, PLT-29.
+Kit prerequisites (PLATFORM round 2 ids): PLT-33, PLT-35, PLT-42, PLT-43 (+ `ScheduleEditor` window mode), PLT-44 (incl. `BackgroundTask.run`, `BackgroundHarness`), PLT-45 (incl. the iOS window), PLT-46, PLT-29; `RegionDefaults` (requested).
+**Every item adds its strings in en, pt (Brazilian) and es (neutral Latin American) in the same PR and writes the
+integration test for its own ACs; WTR-10 only reviews wording.**
 | Id | Item | Done when |
 | --- | --- | --- |
-| WTR-1 | Repo from template, serenity.yaml, PRODUCT.md (F1–F13) | CI green; Today with fakes |
-| WTR-2 | Domain: VolumeFormatter, ReminderPlanner (window, after-last-drink, stop-at-goal, DST) | 100% coverage; DST fixtures |
-| WTR-3 | DB v1 + repositories + migration fixtures | Repo tests incl. out-of-range rows rejected |
-| WTR-4 | Today screen + VM: chips, log, Undo, empty/goal states | F1, F4 ACs; goldens; a11y |
-| WTR-5 | Goal, unit and cup-size settings | F2, F3 ACs |
-| WTR-6 | Reminders screen + reconcile on launch/resume/write + permission flow + status card | F5, F6, F7, F12 ACs with FakeNotifier |
-| WTR-7 | "+cup" notification action via background handler | F8 AC on emulator |
+| WTR-1 | Repo from template, serenity.yaml, PRODUCT.md (F1–F14) | CI green; Today with fakes |
+| WTR-2 | Domain: VolumeFormatter, ReminderPlanner (window, every-interval-from-last-drink clipped to the window, stop-at-goal, DST, iOS window note on the last kept occurrence) | 100% coverage; DST fixtures; F6 table cases |
+| WTR-3 | DB v1 + repositories + migration fixtures + value limits | Repo tests incl. out-of-range rows rejected |
+| WTR-4 | Today screen + VM: wrapping chips, "Change goal" button, log, Undo, empty/goal states, supporter slot | F1, F4 ACs; goldens (320 dp × 2.0, pseudo-locale); a11y |
+| WTR-5 | Goal, unit and cup-size settings (5 app rows) | F2, F3 ACs |
+| WTR-6 | Reminders screen + reconcile on launch/resume/write + permission flow + status card + "Scheduled until" | F5, F6, F7, F12, F14 ACs with FakeNotifier |
+| WTR-7 | "+cup" notification action via `BackgroundTask.run` entrypoint | F8 AC (`BackgroundHarness` on emulator); shade tap row in the release protocol |
 | WTR-8 | History screen with `HistoryView` + day editor | F9 AC |
-| WTR-9 | Export/import | F10 AC |
-| WTR-10 | l10n pt/es, listing (no health claims), store answers, icon | **MVP done** |
-| WTR-11 | Android widget with "+cup" | F11 AC |
+| WTR-9 | Export/import with value limits | F10 AC |
+| WTR-10 | Wording review en/pt/es, listing (no health claims), store answers, icon | **MVP done** |
+| WTR-11 | Android widget with "+cup" | F11 AC (`BackgroundHarness.fireWidgetAction`); widget tap row in the release protocol |
 | WTR-12 | 1.0 RC: DELIGHT pass, restore test | Release PR ✅ |
 | WTR-13 | iOS widget (after Apple account) | F13 AC |
 

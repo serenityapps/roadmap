@@ -1,6 +1,7 @@
 # compass: tilt-compensated compass
 
-Status: draft v1, 2026-12-25, spec writer. Follows `specs/PLATFORM.md` (package names, version set, design-system
+Status: draft v2, 2026-12-25, spec writer (round-1 findings resolved; log in
+`reviews/round1/resolution-sensors.md`). Follows `specs/PLATFORM.md` (package names, version set, design-system
 waves). Facts checked on 2026-12-25 are linked; anything not checked is marked **(verify)**.
 
 ## 1. Summary
@@ -13,8 +14,8 @@ location at most once and never keeping it. No ads, no consent wall, no account.
 - Repo: `compass` · App id: `org.serenityapps.compass`
 - Launcher name: en "Compass", pt "Bússola", es "Brújula"
 - Store name (≤30): en "Compass – No Ads, Private" · pt "Bússola – Sem Anúncios" · es "Brújula – Sin Anuncios"
-- `serenity.yaml`: `network: false`, `capabilities: [sensors, permissions, text]`, permissions: none at MVP;
-  1.0 adds coarse location only if Q1 is yes (§7).
+- `serenity.yaml`: `network: false`, `capabilities: [sensors, permissions, text]`, `haptics: true`,
+  `locales: [en, pt, es]`, permissions: none at MVP; 1.0 adds coarse location only if Q1 is yes (§7).
 
 ## 2. Who it's for and the job
 
@@ -51,20 +52,20 @@ ACs run as integration tests with `serenity_sensors`' `FakeOrientationSource` fe
 | # | Feature | Acceptance criterion | Tier |
 | --- | --- | --- | --- |
 | F1 | Live dial + readout | Fake heading 90°: readout "90°" and cardinal "E" (en) / "L" (pt, *leste*) / "E" (es); the dial's N mark points to −90° on screen; 16-point cardinals, localized via ARB | MVP |
-| F2 | Tilt-compensated, works upright | Fixture "tilted 35° pitch, true heading 120°" → 120° ±1° (unit test of the fusion path); when pitch > 65° the heading switches to the back-camera direction with 10° hysteresis and the UI shows "Pointing with the back of the phone"; display rotation (portrait, landscape left/right) corrected | MVP |
+| F2 | Tilt-compensated, works upright | Fusion is native (kit `serenity_sensors`), so "tilted 35° pitch, true heading 120° → 120° ±1°" is a kit integration-job check (`adb emu sensor set`, PLT-55) and a device row in `docs/perf.md`, not an app test. In the app: the kit's pure-Dart `PointingAxisSelector` (on `Hysteresis`) picks `headingBackCamera` when pitch rises above 65° and returns to `headingScreenTop` below 55° (unit test with fixtures); the UI then shows "Pointing with the back of the phone"; display rotation (portrait, landscape left/right) is corrected inside the kit | MVP |
 | F3 | Accuracy and interference | Fake accuracy `low` → line "Low accuracy: move the phone in a figure 8" + `CalibrationHint`; fake field magnitude 120 µT (outside 20–70 µT) → "Magnetic interference nearby: move away from metal, magnets and electronics"; neither blocks the dial | MVP |
 | F4 | Flat-ness crosshair | A small bubble crosshair shows tilt from flat; centred within ±3° shows "Flat" text, not only colour (D30) | 1.0 |
 | F5a | True north, manual | Settings → North reference → True; enter declination "−19.5" (parser accepts "19.5 W", "19,5°W", "-19.5"); readout = magnetic + declination, label "True north" visible under the readout | 1.0 |
 | F5b | True north, location once (if Q1 = yes) | Tap "Use my location once": system dialog for **approximate** location; granted → declination computed with WMM2025, stored with date; location discarded (test asserts no lat/lon key in prefs); denied → manual entry shown inline, no repeat dialog | 1.0 |
-| F6 | Bearing lock | Tap "Lock 247°": target marker on the dial, deviation readout "Turn left 12°" / "On course"; haptic `selection` when crossing into ±2°; tap "Clear" to unlock; the lock survives restart | 1.0 |
-| F7 | Screen reader support | "Announce heading" button speaks "247 degrees, west-southwest" (live region on request); setting "Announce direction changes" (off by default) announces at most once per 2 s and only on 8-point cardinal change | 1.0 |
-| F8 | Haptic ticks | With haptics on, `selection` when crossing N, E, S, W; none when the app's Haptics switch is off | 1.0 |
-| F9 | Copy the reading | Tap the readout → copies "247° WSW (magnetic)" (or "(true)"), toast | 1.0 |
+| F6 | Bearing lock | Tap "Lock 247°": target marker on the dial, deviation readout "Turn left 12°" / "On course"; haptic `selection` when crossing into ±2°; tap "Clear" to unlock. "Set bearing…" (always visible next to Lock; long-press on Lock does the same) opens a field (0–359, `LocaleNumberParser`, accepts "247" and "247°"); Save locks that bearing: enter 247 → marker at 247°, deviation shown. This is the text alternative to the dial and how a Qibla or map bearing is followed. The lock survives `relaunch` (`serenity_test`) | 1.0 |
+| F7 | Screen reader support | `BigReadout` standard behaviour (PLATFORM §5, UX-07): focus reads "247 degrees, west-southwest, magnetic"; its "Announce" button is visible while a screen reader is on. Setting "Announce direction changes" (off by default): band = 8-point cardinal, at most one announcement per 2 s. With a bearing locked, it announces the deviation when it crosses a 5° band ("Turn left 10 degrees", "On course") instead, same limit | 1.0 |
+| F8 | Haptic ticks | With haptics on, `selection` when crossing N, E, S, W; none when core's Haptics switch is off (the only haptics switch, UX-04) | 1.0 |
+| F9 | Copy the reading | Tap the readout → copies "247° WSW (magnetic)" or "247° WSW (true north)", built from one ICU message per reference (`{deg}° {cardinal} (magnetic)`), translated whole; toast | 1.0 |
 | F10 | No compass sensor | Fake source reports `unsupported` → `EmptyState` "This phone has no compass sensor", no crash, no settings for north | MVP |
 | F11 | Lifecycle | App to background → sensors stopped (fake records `stop`); resume → live in ≤500 ms with the same lock and north reference | MVP |
 | F12 | Keep screen on | Default on while the compass screen is visible; Settings switch turns it off; released on background | 1.0 |
-| F13 | Settings | North reference (Magnetic/True + declination), Keep screen on, Announce changes, Haptics (core), Theme (core), Support/Rate/Restore, Help, About, Licences, Privacy, Diagnostics (≤12 visible rows) | 1.0 |
-| F14 | Supporter prompt (platform's) | Idle hook = compass screen visible, no lock change or setting change in the last 30 s, no sheet open; never shows while a bearing is locked and the user moved in the last 30 s (navigating) | 1.0 |
+| F13 | Settings | Core's rows (Appearance, Haptics, Support and rate, Help and about; round-1 decision 1) plus compass's: North reference (Magnetic/True + declination), Keep screen on, Announce direction changes. 7 rows (D15) | 1.0 |
+| F14 | Supporter prompt (platform's) | Platform rules (round-1 decision 3: ≥10 min, 3rd session, 2nd day, not install day, one session only, never to supporters). Idle hook = compass screen visible, no lock change or setting change in the last 30 s, no sheet open; never while a bearing is locked and the user moved in the last 30 s (navigating). `SupportPromptSlot` below the action row, never over the dial (UX-02) | 1.0 |
 
 Honest accuracy line (Help and under the readout on first use as an `InlineTip`): "Phone compasses can be off by
 several degrees, and much more near metal, magnets (including magnetic cases and car mounts) or electronics.
@@ -76,7 +77,7 @@ Don't rely on it alone for safety." No numeric accuracy claim is made.
 - Coordinates, elevation, GPS speed (needs fine location continuously; a different app job).
 - Angle units other than degrees (mils 6400, gradians): 1.1 candidate, a setting.
 - Qibla / sun / moon direction: later; sun needs date + location math, Qibla is a single bearing the user can lock
-  with F6 after typing it (Help explains).
+  with F6's "Set bearing…" (Help explains).
 - Map overlay, waypoints, back-bearing navigation: no (feature creep, ANTI 35).
 - Camera "sighting" view: later; needs the camera permission for a small gain.
 - Wear OS / watch: no.
@@ -94,8 +95,9 @@ Don't rely on it alone for safety." No numeric accuracy claim is made.
    - `Dial` (W2: rotating card, ticks, 8 labelled cardinals, target marker when locked), fixed lubber line at top.
    - `BigReadout` "247°" + cardinal "WSW" + reference label ("Magnetic" / "True north"), tappable to copy.
    - Accuracy line (text + icon, never colour alone) and crosshair bubble (F4).
-   - Primary action: "Lock 247°" / "Clear lock" (`SerenityButton`); secondary: "Announce heading" (visible when a
-     screen reader is on, otherwise in the overflow), settings icon button.
+   - Primary action: "Lock 247°" / "Clear lock" (`SerenityButton`); secondary: "Set bearing…"; `BigReadout`'s
+     "Announce" button while a screen reader is on; settings: labelled gear at the trailing end of the app bar
+     (UX-03). Support card slot below the action row (F14).
    - States: **starting** (dial greyed, "Starting sensors…" for ≤1 s, then live); **live**; **low accuracy**
      (`CalibrationHint` inline, figure-8 animation, static illustration with Reduce Motion); **interference**;
      **upright** (label "Pointing with the back of the phone"); **locked** (deviation readout); **unsupported**
@@ -137,9 +139,10 @@ domain/
   models/  heading_reading.dart (degrees, reference, accuracy, axis), declination.dart, bearing_lock.dart,
            cardinal.dart (16-point, index only; names in l10n)
   compass/ heading_math.dart        # apply declination, wrap 0..360, signed deviation, cardinal index
-           wmm/wmm_model.dart        # WMM2025 spherical-harmonic evaluation (degree 12), pure Dart
-           wmm/wmm2025_coefficients.dart  # generated from WMM.COF, public domain
-           interference_detector.dart     # field magnitude window + variance over 1 s
+           wmm/wmm_model.dart        # WMM2025 spherical-harmonic evaluation (degree 12), pure Dart; validUntil
+           wmm/wmm2025_coefficients.dart  # committed output of tool/wmm/generate.dart, public domain
+           interference_detector.dart     # field magnitude window + variance over 1 s, windowed by sample timestamps
+tool/wmm/  generate.dart, WMM.COF   # regenerates the coefficients file; a unit test regenerates and diffs
 data/
   repositories/ north_reference_repository.dart, bearing_lock_repository.dart, compass_settings_repository.dart
   services/     approximate_location_service.dart   # interface; platform impl via MethodChannel (§8.5)
@@ -148,10 +151,13 @@ ui/
   true_north/ view_models/true_north_view_model.dart, widgets/
 ```
 
-- `CompassViewModel` subscribes to `OrientationSource.heading` (and `.orientation` for F4) at `SensorRate.ui`,
-  applies the north reference, computes cardinal/deviation, throttles **text** updates to 10 Hz (dial animates at
-  frame rate by interpolating the shortest arc), fires haptics on crossings with 2° hysteresis. Commands:
-  `lock`, `clearLock`, `announce`, `copy`.
+- `CompassViewModel` subscribes to `OrientationSource.heading` (and `.tilt`, `TiltReading`, for F4) at
+  `SensorRate.ui`, picks the axis with `PointingAxisSelector`, applies the north reference, computes
+  cardinal/deviation, throttles **text** updates to 10 Hz (dial animates at frame rate by interpolating the shortest
+  arc), fires haptics on crossings with 2° hysteresis, rate-limits announcements to one per 2 s. Commands: `lock`,
+  `lockAt(text)` (Set bearing), `clearLock`, `announce`, `copy`. `CompassViewModel`, `TrueNorthViewModel` and
+  `InterferenceDetector` take `Clock` (`serenity_time`) for the throttle, the 2 s limit and the 20 s timeout;
+  table tests run on fake time (SE-112).
 - `TrueNorthViewModel`: commands `useLocationOnce` (Command0 → `ApproximateLocationService.current()` with 20 s
   timeout → `WmmModel.declination(lat, lon, altKm: 0, date)` → save), `setManual(text)` (`serenity_text` `LocaleNumberParser`
   + "E/W" suffix handling).
@@ -163,13 +169,14 @@ ui/
 
 ### 8.2 Shared packages and design-system components
 
-- `serenity_sensors`: `OrientationSource.heading`, `.orientation`, `setRate`; **needs additions** (§8.4).
+- `serenity_sensors`: `OrientationSource.heading`, `.tilt`, `setRate`, `PointingAxisSelector`; **needs additions**
+  (§8.4).
 - `serenity_permissions` (only if Q1): `PermissionGate`/`PermissionCard` for location.
-- `serenity_core`: shell, settings, `KeyValueStore`, `Result`, `Command`, `ViewModelHost`, `Haptics`,
-  `ScreenAwake`, `ClipboardService`, `SupportPromptPolicy`.
-- `serenity_text`: `LocaleNumberParser` (manual declination).
+- `serenity_core`: shell, settings, `KeyValueStore` + `PrefKey`, `Result`, `Command`, `ViewModelHost`, `Haptics`,
+  `ScreenAwake`, `ClipboardService`, `LiveSourceLifecycle`, `SupportPromptPolicy`/`SupportPromptSlot`.
+- `serenity_text`: `LocaleNumberParser` (manual declination, Set bearing); `serenity_time`: `Clock`.
 - `serenity_ui`: W1 (scaffold, buttons, sheet, toast, settings rows, `EmptyState`, `ErrorState`, `InlineTip`,
-  `PermissionCard` from W3 pulled forward if Q1), W2 (`Dial`, `BigReadout`, `CalibrationHint`).
+  `BigReadout`, `SupportCard`; `PermissionCard` from W3 if Q1), W2 (`Dial`, `CalibrationHint`).
 
 ### 8.3 Third-party packages
 
@@ -184,11 +191,11 @@ writing ~250 lines beats a dependency, §13.1 "under ~200 lines" spirit).
 | --- | --- | --- |
 | **Native heading on iOS is mandatory, not a spike outcome.** `sensors_plus` 7.1.1's iOS magnetometer uses `CMMotionManager.startMagnetometerUpdates` (raw, uncalibrated: includes the device's own magnetic bias) — read in its `FPPStreamHandlerPlus.swift` on 2026-12-25. iOS heading must come from `CMDeviceMotion` with `.xMagneticNorthZVertical` (`heading` property, `magneticField.accuracy`) | `serenity_sensors` (ios) | compass and level share the motion stream; doing it once avoids two native modules |
 | Android `TYPE_ROTATION_VECTOR` + `onAccuracyChanged`; native fusion (`getRotationMatrix`) of `TYPE_ACCELEROMETER` + `TYPE_MAGNETIC_FIELD` (calibrated on Android) as fallback when the rotation vector sensor is absent | `serenity_sensors` (android) | same |
-| `Heading` gains `fieldMicroTesla` (magnitude), `axis` (`screenTop`/`backCamera`), and the stream emits `SensorUnavailable` as a typed error | `serenity_sensors` | F2, F3, F10; level reuses `axis`-style auto-switch for flat vs edge |
+| Native emits per sample: `pitch`, `roll`, `headingScreenTop`, `headingBackCamera`, accuracy, `fieldMicroTesla` and the sensor event `timestamp`; the stream emits `SensorUnavailable` as a typed error. Axis choice moves out of native into a pure-Dart `PointingAxisSelector` (on `Hysteresis`, 65°/55°) so it is testable (SE-25) | `serenity_sensors` | F2, F3, F10; timestamps let the interference window run on sample time (SE-28); level reuses the selector pattern for flat vs edge |
 | Display-rotation remap (Android `Display.getRotation`, iOS interface orientation) inside the package so headings are relative to the screen's top | `serenity_sensors` | every consumer would otherwise get it wrong in landscape |
 | `CircularSmoother` (angle low-pass with unwrapping) and `Hysteresis` helpers, pure Dart | `serenity_sensors` | compass, level (angles); the tuner keeps its own needle smoothing (PLATFORM round 2) |
 | `LiveSourceLifecycle` (stop on `paused`, restart on `resumed`, debounce rapid toggles) | `serenity_core` | compass, level, magnifier, sound-meter, tuner all need identical behaviour |
-| `SerenityPermission.locationApproximate` (+ iOS reduced-accuracy request) | `serenity_permissions` | only if Q1 = yes; one enum value, no new package |
+| `SerenityPermission.locationApproximate` (+ iOS reduced-accuracy request) | `serenity_permissions` | only if Q1 = yes; one enum value, no new package. Other apps don't link location code: `serenity_tool sync` derives permission_handler's iOS location switch from `serenity.yaml` (`ios: [NSLocationWhenInUseUsageDescription]` present or not, PLATFORM ARC-13) |
 
 ### 8.5 Platform-specific code (app, only if Q1 = yes)
 
@@ -198,21 +205,26 @@ writing ~250 lines beats a dependency, §13.1 "under ~200 lines" spirit).
   Google Play Services. **Spike:** with coarse permission only, which providers return a fix on a phone without
   GMS and on one with GMS.
 - iOS (~50 lines Swift): `CLLocationManager.requestLocation()` with `desiredAccuracy = kCLLocationAccuracyReduced`.
-Single user (compass), so it stays in the app per PLATFORM §2's rule.
+Single user (compass), so it stays in the app per PLATFORM §2's rule. The native side is a thin channel (returns one
+fix or an error code); the 20 s timeout, error mapping and "location discarded" logic live in Dart behind the
+interface and are unit-tested with a fake. The native part is a logged device check (SE X6).
 
 ### 8.6 Data model
 
-`KeyValueStore` keys: `compass.northRef.v1` (`"magnetic"|"true"`), `compass.declination.v1`
-(`{"deg":-19.5,"src":"manual|wmm2025","at":"2026-12-25"}`), `compass.lock.v1` (degrees or absent),
-`compass.keepAwake.v1`, `compass.announceChanges.v1`. Corrupt → defaults (magnetic, no lock). No user-created data,
+`PrefKey`s (round-1 decision 12): `compass.v1.northRef` (`"magnetic"|"true"`), `compass.v1.declination`
+(`{"deg":-19.5,"src":"manual|wmm2025","at":"2026-12-25"}`), `compass.v1.lock` (degrees or absent),
+`compass.v1.keepAwake`, `compass.v1.announceChanges`. Corrupt → defaults (magnetic, no lock) + `Log.warn`; each key
+covered by `expectPrefKeyContract`. No user-created data,
 so export is N/A (D24, reason: settings only; Auto Backup covers them).
 
 ### 8.7 Testing seams
 
-Fusion and WMM are pure Dart (unit tests: NOAA test values, recorded fixtures per orientation, wrap-around at
-359°→0°, hysteresis). The native parts are thin and tested on the two reference devices manually per release
-(`docs/perf.md` gets a "heading check" row: compare with a known landmark bearing). Integration tests use the fake
-source; goldens use fixed headings.
+Fusion is native, in the kit: its tilt accuracy is covered by the kit integration job (`adb emu sensor set`, PLT-55)
+and the per-release device row. In the app, WMM, heading math, `InterferenceDetector` and the use of
+`PointingAxisSelector` are pure Dart (unit tests: NOAA test values, recorded fixtures per orientation, wrap-around
+at 359°→0°, axis hysteresis, interference on irregular sample timestamps). `docs/perf.md` gets a "heading check"
+row per release on the two reference devices (compare with a known landmark bearing). Integration tests use the
+fake source; goldens use fixed headings.
 
 ### 8.8 Size
 
@@ -225,28 +237,33 @@ No new native libraries beyond the platform; budget = first measured + 10%, expe
 - **Android devices without a gyroscope** have no rotation vector; the native accelerometer + magnetometer fallback is jumpier. Smoothing
   tuned on fixtures; accept.
 - **Magnetic cases / MagSafe:** we can only detect large field anomalies (F3); say so in Help.
-- **WMM expiry 2029-12-31:** plan item in the 2029 roadmap to ship WMM2030; the app keeps working with a note.
+- **WMM expiry 2029-12-31:** `WmmModel.validUntil` plus a unit test that fails once the run date is within 6 months
+  of it, so CI turns red in mid-2029 by itself; CMP-7's roadmap PR adds a dated BACKLOG line "2029-06: ship
+  WMM2030". The app keeps working past expiry with a note.
 - **Store 4.2 on iOS** ("duplicates a built-in app"): Compass exists on iOS; our listing leads with accuracy,
   true north without continuous location and accessibility. If rejected, ship Android-only (Q2).
 - **Play Data safety wording** for on-device-only location use **(verify)**.
 
 ## 10. Plan items
 
+Every item adds its strings in en, pt and es in the same PR (round-1 decision 6) and writes the integration tests
+for the ACs it implements; it's done when those are green in CI.
+
 | Id | Item | Done when | Needs |
 | --- | --- | --- | --- |
 | CMP-0 | Repo from template, `serenity_tool new-app compass`, names en/pt/es, `serenity.yaml` | CI green | PLT-14, repo created |
 | CMP-1 | `heading_math` + cardinal (16-point) + l10n of cardinals (en/pt/es) | unit tests incl. wrap-around, deviation sign | CMP-0 |
-| CMP-2 | `CompassViewModel` on `FakeOrientationSource`: live, accuracy, interference, unsupported, lifecycle (F1–F3, F10, F11) | VM 100%; fixtures for flat, tilted, upright, landscape | PLT-17, PLT-18 (iOS native), CMP-1 |
+| CMP-2 | `CompassViewModel` (with `Clock`) on `FakeOrientationSource`: live, axis selection, accuracy, interference, unsupported, lifecycle (F1–F3, F10, F11) | VM 100%; fixtures for flat, tilted, upright, landscape, irregular timestamps | PLT-17, CMP-1 |
 | CMP-3 | Compass screen with `Dial`, `BigReadout`, accuracy line, `CalibrationHint` | goldens ×8 + tablet + landscape; F1/F3/F10 ACs | PLT-19 (W2), CMP-2 |
 | CMP-4 | Crosshair (F4), keep screen on (F12), copy (F9) | ACs | CMP-3 |
-| CMP-5 | Bearing lock + haptics (F6, F8) | ACs; lock persists | CMP-3 |
-| CMP-6 | Screen reader: announce button, change announcements (F7) | AC with semantics tester; a11y suite | CMP-3 |
-| CMP-7 | WMM2025 port + coefficient generator script + NOAA test values | 100% of NOAA test points within 0.01° | CMP-0 |
+| CMP-5 | Bearing lock, Set bearing field + haptics (F6, F8) | ACs; lock persists across `relaunch` | CMP-3 |
+| CMP-6 | Screen reader: `BigReadout` announce, cardinal-band and deviation-band announcements (F7) | AC with semantics tester on fake time; a11y suite | CMP-3 |
+| CMP-7 | WMM2025 port + `tool/wmm/generate.dart` (committed output) + NOAA test values + `validUntil` | 100% of NOAA test points within 0.01°; regenerate-and-diff test; expiry-warning test | CMP-0 |
 | CMP-8 | True north: manual declination (F5a), setup sheet, settings rows (F13) | F5a AC; goldens | CMP-3, CMP-7 |
 | CMP-9 | (Q1) `ApproximateLocationService` native Android/iOS + spike notes + permission flow (F5b) | F5b AC with fake service; manual device check logged | CMP-8, PLT-21 |
 | CMP-10 | Supporter idle hook (F14), Help text with honest accuracy line, inline tip | F14 AC | PLT-13 |
-| CMP-11 | Integration tests per AC, screenshots per locale, pseudo-locale run | green on emulator | PLT-16 |
-| CMP-12 | Icon, store listing en/pt/es, store answers, privacy manifest, perf + heading check on reference devices | `serenity_tool store` green | PLT-16 |
+| CMP-11 | Screenshots per locale + pseudo-locale run (AC tests already live in each item) | green on emulator | PLT-16 |
+| CMP-12 | Icon, store listing en/pt/es, store answers, privacy manifest, perf + heading check on reference devices (iOS check needs the iOS native path) | `serenity_tool store` green; heading rows logged | PLT-16, PLT-18 |
 | CMP-13 | 1.0.0 RC: DELIGHT checklist, size budget, CHANGELOG, test build | `test-build` APK at 1.0.0 | all |
 
 ## 11. Questions for the maintainer
