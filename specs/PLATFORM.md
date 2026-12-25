@@ -66,9 +66,12 @@ serenityapps/
       serenity_versions/       # resolution probe: lists app-only third-party deps (no code)
     catalog/                   # component catalog app (workspace member, never shipped); also the kit's
                                # integration-test host for native code (PLT-55)
-    native-probe/              # build-only app (never run or shipped) whose generated pubspec lists every packages/*
-                               # member and every app_direct_dependencies plugin; native-deps builds it (§3.3)
+    native-probe/              # build-only app (never run or shipped), a workspace member resolving from the kit lock;
+                               # generated pubspec lists every packages/* member and every app_direct_dependencies
+                               # plugin; android/ and ios/ written by sync; native-deps builds it (§3.3, round 4)
     native-deps.lock           # committed resolved native list of native-probe (§3.3, round-3 review SE-118)
+    tree-shake-baseline.json   # {flutter, retained}: what the unmodified template keeps of dart:_http/socket code,
+                               # regenerated in the PR that bumps platform.flutter (§3.3, §4, round 4)
   workflows/                   # reusable workflows only (exists)
   app-template/                # template repo (exists, already `is_template: true`)
   roadmap/  .github/           # unchanged
@@ -993,8 +996,10 @@ forbidden_native_groups:        # SEC-30, ENGINEERING §13.1/§13.4: build-andro
 forbidden_native_exceptions: [] # round-3 review hand-off: {artifact: group:name, via: <the allowed artifact that pulls it>,
                                 #   action: exclude | allow, apps, reason, review_by}; empty; added only if PLT-13b finds
                                 #   the Play Billing Library pulling a forbidden artifact (§3.3 "Play Billing"). exclude →
-                                #   sync writes configurations.all { exclude(...) } into the managed Gradle block; allow →
-                                #   the forbidden check lets that one artifact through for `apps`; past review_by → red
+                                #   sync writes configurations.all { exclude(...) } into the managed Gradle block (apps and
+                                #   native-probe); allow → the forbidden check lets that one artifact through for `apps`
+                                #   only where every path to it in the resolved graph goes through `via` (round 4);
+                                #   past review_by → red
 ```
 
 Dart has no BOM. Three mechanisms replace it:
@@ -1046,14 +1051,26 @@ and reads `platform.yaml` and `pubspec.lock` from there. It fails when:
 - (round-3 review ARC-74) a `platform.yaml` `android_app_dependencies` entry has no `when`, or a `when` other than
   `plugin`, `serenity_yaml` or `apps` (run in kit and in every app, since both read `platform.yaml`).
 
-**Kit ancestry step (round-3 review SEC-31), the one online check.** `ci.yml` runs `serenity_tool kit-ancestry` as
-its own step before `check`, required in every app and in app-template: an anonymous blobless clone of
-`github.com/serenityapps/kit` (`git clone --filter=blob:none --no-checkout`, public repo, no token), then
-`git merge-base --is-ancestor <ref> origin/main` for the (single) `serenity_*` ref. It fails unless the ref is kit
-`main` or an ancestor of it, so a commit that is only reachable as an open or closed PR head (`refs/pull/N/head`,
-fork PRs included) can never be pinned, however the PR that pins it reached the app. The dual-SHA run below can't
-catch that on its own, because both of its runs read rules from kit checkouts the PR chose. The kit `downstream` job
-doesn't run this step: its synced trees are read-only clones that are never pushed (§3.3).
+**Kit ancestry step (round-3 review SEC-31; round 4: runs no kit code), the one online check.** It is an inline
+step of the workflows repo's `ci.yml` (`kind: app`), required in every app and in app-template, and it runs **before
+`flutter pub get`**, using bash, git and the runner's `yq` only: no Dart, no `serenity_tool`, no kit checkout. A step
+that ran the pinned kit's own tool would let a never-merged kit commit approve itself by patching that tool, and the
+workflows repo is wholly a gate path that apps pin by SHA under `.github/**`, so neither an app PR nor a kit PR can
+change this step. Under `set -euo pipefail` it:
+1. reads every `serenity_*` dependency's git `ref` from `pubspec.yaml` and every `serenity_*` `resolved-ref` from
+   `pubspec.lock`, and fails unless there is at least one of each and all of them are one identical 40-char lowercase
+   hex SHA that points at `github.com/serenityapps/kit`;
+2. does an anonymous blobless clone of the public kit repo (`git clone --filter=blob:none --no-checkout`, no token);
+3. runs `git merge-base --is-ancestor <sha> origin/main` and fails on **any** non-zero exit: 1 (not an ancestor) and
+   128 (unknown commit, e.g. reachable only from `refs/pull/N/head`) alike, so a SHA the clone doesn't know fails
+   closed.
+
+It fails unless the SHA is kit `main` or an ancestor of it, so a commit that is only reachable as an open or closed PR
+head (fork PRs included) can never be pinned, however the PR that pins it reached the app. The dual-SHA run below
+can't catch that on its own, because both of its runs read rules from kit checkouts the PR chose.
+`serenity_tool kit-ancestry` keeps the same logic as a local convenience for developers and `sync` (rule 1a); CI
+never runs it. The kit `downstream` job doesn't run this step: its synced trees are read-only clones that are never
+pushed (§3.3).
 
 **Dual-SHA rule (round 3, SEC-01):** PR CI in kit and in apps runs `serenity_tool check` twice: with the tool and
 `platform.yaml` from the **base** branch's kit SHA and from the **head**'s. Both must pass, so a PR can't relax the
@@ -1120,9 +1137,27 @@ from `Package.resolved`. It is the resolved native list of `native-probe/`, a bu
 `serenity_tool native-deps` generates from every `packages/*` member **and every `app_direct_dependencies` plugin**
 (`flutter_foreground_task`, `local_auth`, `pdfium_flutter`, …): plugin registration links each plugin's native code
 even though no Dart calls it, so a version-only bump that adds an artifact inside an app-direct plugin is caught too
-(the catalog would miss them, since it imports only kit packages). Kit's `native-deps` job regenerates the list
-(Android part on ubuntu; iOS part on macOS with `flutter build ios --config-only --no-codesign`) and fails if it
-differs from the committed file ("run `serenity_tool native-deps --write`"). `lockdiff` diffs the **base and head
+(the catalog would miss them, since it imports only kit packages). **`native-probe` is a kit workspace member
+(round 4, architect Q2):** its pubspec has `resolution: workspace` and is listed in the root `workspace:`, so it
+resolves from the kit lock and has no lock of its own, and the native code it describes is exactly what apps get from
+that lock. The generated pubspec is committed and `serenity_tool native-deps` fails when it is stale against
+`packages/*` and `app_direct_dependencies`. Its `android/` and `ios/` projects are never hand-kept: `sync` writes them
+as for a synthetic app that has every capability, every `android_app_dependencies` entry whose `when` is `{plugin}` or
+`{serenity_yaml}`, and every `forbidden_native_exceptions` entry (so a PLT-13b `exclude` reaches its Gradle block as it
+reaches the apps'), and `serenity_tool check` runs on it like on an app. A Flutter or AGP bump therefore reaches it
+through `sync` with no manual edit. It has no tests and sits outside the coverage gate, like `catalog/`. Kit's
+`native-deps` job regenerates the list (Android part on ubuntu; iOS part on macOS with
+`flutter build ios --config-only --no-codesign` followed by
+`xcodebuild -resolvePackageDependencies -workspace ios/Runner.xcworkspace -scheme Runner`, because the config-only
+build writes `Podfile.lock` but may not resolve SwiftPM or write `Package.resolved`; round 4, engineer note) and fails
+if it differs from the committed file ("run `serenity_tool native-deps --write`"). **SwiftPM binary targets** (for
+example pdf-tools' PDFium XCFramework) never appear in `Package.resolved`, and neither do Flutter plugins' own local
+SwiftPM packages, so the iOS part also runs `swift package dump-package` on every local plugin package under the
+generated `FlutterGeneratedPluginSwiftPackage` and every package checked out from `Package.resolved`, and records each
+target of type `binary` as `swiftpm-binary <package>/<target> <url host> <checksum>`. `lockdiff` flags an added binary
+target or a changed URL host like an added Maven artifact (a checksum change alone, as on a version bump, is listed in
+the table but not flagged), and the `forbidden_native_groups.ios` patterns are matched against binary target names
+too. `lockdiff` diffs the **base and head
 versions of `native-deps.lock` from git**, so it needs no artifacts and behaves the same on every run, and flags any
 **added native artifact** (group:name), even inside an existing plugin, for code-owner approval like a new package.
 The same `forbidden_native_groups` check runs there, so a forbidden group fails before it reaches any app.
@@ -1135,7 +1170,12 @@ wired and look for those groups. If none appears, nothing changes. If one does, 
 `forbidden_native_exceptions` entry with `action: exclude` (sync writes the Gradle exclude into the managed block) and
 proof that a test purchase still completes on the Play internal track before any release; (2) only if billing can't
 run without it, the same entry with `action: allow` (`via: com.android.billingclient:billing`, `apps: all`), and Q16's
-Data-safety answer is revisited with that artifact in mind. Either entry is a `platform.yaml` (gate-path) change the
+Data-safety answer is revisited with that artifact in mind. **`via` is enforced on every path (round 4, security
+Q2):** an `allow` entry lets the artifact through only where every path to it in the resolved dependency tree
+(`./gradlew :app:dependencies --configuration releaseRuntimeClasspath`, in each app's `build-android` and in kit's
+`native-deps` on `native-probe`) passes through the `via` artifact; any other path to it (a second plugin that starts
+pulling the same artifact, even in a version-only bump whose `group:name` line is already in `native-deps.lock`) fails
+like a forbidden group. Either entry is a `platform.yaml` (gate-path) change the
 maintainer approves. Never remove the group from `forbidden_native_groups`.
 
 - **Breaking changes:** pre-1.0 SemVer, so a breaking kit change bumps the minor. The CHANGELOG has a "Migration"
@@ -1143,7 +1183,9 @@ maintainer approves. Never remove the group from `forbidden_native_groups`.
   deprecated for one kit release before removal. Cost scales with *built* apps, which grow one at a time.
 - **Order** (ENGINEERING §1 amended): workflows → kit → template → apps; template is just another fan-out target.
 - **Flutter upgrades:** monthly PLT-style item: bump `platform.yaml` flutter + `flutter pub upgrade --major-versions`
-  in kit, fix, release; fan-out does the rest.
+  in kit, run `serenity_tool tree-shake-baseline --write` and `serenity_tool native-deps --write` in the same PR (kit
+  CI fails if either file is stale; round 4, architect Q1), fix, release; fan-out does the rest. No workflows PR is
+  needed for a Flutter bump.
 - **Rollback:** revert in kit and release again (never hand-pin an app to an old SHA).
 - **Emergency one-app fix:** `dependency_overrides` only with an `override_exceptions` entry that expires; tradeoff:
   overrides switch off pub's constraint checking for that package and hide incompatibilities, which is why CI fails
@@ -1213,9 +1255,9 @@ Every reusable workflow: `on: workflow_call`, actions pinned by SHA, `persist-cr
 
 | File | Inputs | Secrets | Outputs / artifacts | Does |
 | --- | --- | --- | --- | --- |
-| `ci.yml` | `kind` (app\|kit), `coverage-min` (default from serenity.yaml: 95 app / 100 package), `run-goldens` (true), `apt-packages` (round 3: allowlisted names only, `ffmpeg`, `libimage-exiftool-perl`, round 3b `poppler-utils` (kit only, `pdftotext` cross-check); for asset decode checks and test oracles) | — | `coverage` | format (tracked files), analyze, `flutter test --coverage` (kit: per member via `serenity_tool each`, `--changed` on PRs, full on `main`), coverage gate excluding l10n/generated/main.dart and `lib/src/native/**` (§2) and never below base branch; kit gate measures `packages/*/lib` only (`catalog/` runs its tests, outside the gate; `serenity_versions` has no code), goldens (Linux), `serenity_tool kit-ancestry` (apps and app-template only: the `serenity_*` ref must be kit `main` or an ancestor of it, the one online step, round-3 review SEC-31, §3.2), `serenity_tool check` twice (base and head kit SHA, §3.2), licence check (Very Good CLI, pinned), conventional PR title |
+| `ci.yml` | `kind` (app\|kit), `coverage-min` (default from serenity.yaml: 95 app / 100 package), `run-goldens` (true), `apt-packages` (round 3: allowlisted names only, `ffmpeg`, `libimage-exiftool-perl`, round 3b `poppler-utils` (kit only, `pdftotext` cross-check); for asset decode checks and test oracles) | — | `coverage` | format (tracked files), analyze, `flutter test --coverage` (kit: per member via `serenity_tool each`, `--changed` on PRs, full on `main`), coverage gate excluding l10n/generated/main.dart and `lib/src/native/**` (§2) and never below base branch; kit gate measures `packages/*/lib` only (`catalog/` runs its tests, outside the gate; `serenity_versions` has no code), goldens (Linux), kit ancestry (apps and app-template only, before `flutter pub get`: an inline bash/git step that runs no kit code; every `serenity_*` `ref` and lock `resolved-ref` must be one SHA on kit `main` or an ancestor of it; fails on any non-zero `merge-base` exit; the one online step, round-3 review SEC-31, round 4, §3.2), `serenity_tool check` twice (base and head kit SHA, §3.2), licence check (Very Good CLI, pinned), conventional PR title |
 | `update-goldens.yml` | `paths` | — | `goldens` artifact | `--update-goldens --tags golden`, uploads images; the agent commits them with a listed reason |
-| `build-android.yml` | `build-type` (release), `split-per-abi` (true), `sign` (throwaway\|none\|upload), `android-unit-tests` (round 3b, from `serenity.yaml tests.android_unit`, default false) | none (sign=upload reads the `release` environment, below) | APKs per ABI + AAB artifacts, `apk-arm64-kb` | build with `--split-debug-info`, `--dart-define=SERENITY_VERSION`; aapt2 permission diff vs the **effective** permission set (§6); exported components vs the allowed list (§6, SEC-08); size budget (§15); **network tree-shaking step** (round-2 review SEC-29), run when `serenity_tool` reports a `network_dependency_exceptions` entry for this app (read from `platform.yaml`, so `app.yml` stays identical): a separate `flutter build apk --release --target-platform android-arm64 --analyze-size` (its own step, since `--analyze-size` can't share `--split-debug-info` with the release build; flags verified in PDF-E0) that fails if the code-size JSON lists any `package:http/` library at all, or any `dart:_http` / `dart:io` HTTP/socket library or class beyond the control baseline in `workflows/tree-shake-baseline.json` (round-3 review SE-119: what the unmodified template app retains at this Flutter version, recorded in PLT-49c as `{flutter, retained: [...]}`; the step fails with "regenerate the baseline" when the baseline's `flutter` differs from the app's, so each Flutter bump re-records it in a reviewed workflows PR); Dart AOT tree-shaking is the same on iOS for these packages, so this Linux step covers the iOS build; **resolved native dependency check** (SEC-30): `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` saved as the `native-deps-android` artifact, failing on any group in `platform.yaml forbidden_native_groups`; with `android-unit-tests`, `./gradlew :app:testDebugUnitTest` for app-owned Kotlin (data request 8: steps, and qr/compass/level native helpers) |
+| `build-android.yml` | `build-type` (release), `split-per-abi` (true), `sign` (throwaway\|none\|upload), `android-unit-tests` (round 3b, from `serenity.yaml tests.android_unit`, default false) | none (sign=upload reads the `release` environment, below) | APKs per ABI + AAB artifacts, `apk-arm64-kb` | build with `--split-debug-info`, `--dart-define=SERENITY_VERSION`; aapt2 permission diff vs the **effective** permission set (§6); exported components vs the allowed list (§6, SEC-08); size budget (§15); **network tree-shaking step** (round-2 review SEC-29), run when `serenity_tool` reports a `network_dependency_exceptions` entry for this app (read from `platform.yaml`, so `app.yml` stays identical): a separate `flutter build apk --release --target-platform android-arm64 --analyze-size` (its own step, since `--analyze-size` can't share `--split-debug-info` with the release build; flags verified in PDF-E0) that fails if the code-size JSON lists any `package:http/` library at all, or any `dart:_http` / `dart:io` HTTP/socket library or class beyond the control baseline in kit's `tree-shake-baseline.json` (round-3 review SE-119; moved to kit in round 4, architect Q1: what the unmodified template app retains at this Flutter version, recorded in PLT-49c as `{flutter, retained: [...]}`; read from the app's pinned kit checkout through `.dart_tool/package_config.json`, as `check` reads `platform.yaml`, and that kit SHA is on `main` by the ancestry step, so the file went through code-owner review; the step fails with "regenerate the baseline" when the baseline's `flutter` differs from the app's); Dart AOT tree-shaking is the same on iOS for these packages, so this Linux step covers the iOS build; **resolved native dependency check** (SEC-30): `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` saved as the `native-deps-android` artifact, failing on any group in `platform.yaml forbidden_native_groups`; with `android-unit-tests`, `./gradlew :app:testDebugUnitTest` for app-owned Kotlin (data request 8: steps, and qr/compass/level native helpers) |
 | `build-ios.yml` | `build-type` | — | `Runner.app` (unsigned) artifact, `native-deps-ios` artifact | macOS runner, `--no-codesign`; Info.plist usage strings and background modes vs serenity.yaml; linked frameworks vs usage keys (ARC-13); resolved native dependency check (SEC-30): `Podfile.lock` and `Package.resolved` saved as an artifact and matched against `platform.yaml forbidden_native_groups.ios`, failing on any hit; `PrivacyInfo.xcprivacy` equals the generated one **and** every required-reason symbol found in the built binary (symbol/string scan) has a declared reason in the app's or a bundled plugin's manifest (SEC-06) |
 | `integration-test.yml` | `api-level` (34), `locales` (from serenity.yaml), `pseudo-locales` (default `[en-XA, ar-XB]`, round 3 ARC-22), `app-path` (`.`; kit passes `catalog`), `system-events` (false), `runner` (`flutter`; `patrol` only after an org ADR), `ios-simulator` (false) | — | screenshots per locale (pseudo-locale screenshots are artifacts, never store screenshots) | Android emulator runs `integration_test/`; with `system-events: true` the test runs in two phases with a host-side step between them (SE-09). These four are protected broadcasts that the `adb shell` uid can't send (round-2 review SE-114), so with `system-events: true` the emulator uses a `default` (AOSP) or `google_apis` system image, never `google_apis_playstore`, and runs `adb root` before phase 2. Real triggers where they exist: `adb install -r` of the same APK for MY_PACKAGE_REPLACED; `adb shell cmd alarm set-timezone <tz>` for TIMEZONE_CHANGED; `adb shell settings put global auto_time 0` then `adb shell date <MMDDhhmmYYYY.ss>` as root for TIME_SET; `adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -p <pkg>` as root (flags verified on API 34 in PLT-45). Then `dumpsys deviceidle force-idle` and `bmgr` backup/restore; permissions pre-granted with `adb shell pm grant` where a test needs them; `ios-simulator: true` adds a simulator job for Swift parts |
 | `test-release.yml` | — | — | APK on the `test-build` pre-release + build provenance attestation | on push to main: throwaway key generated in the job, `gh release upload --clobber`, APK SHA-256 in the release notes, `actions/attest-build-provenance` (SHA-pinned; round 3 SEC-13; caller grants `contents: write`, `id-token: write`, `attestations: write` to this job only) |
@@ -1231,7 +1273,9 @@ so callers never use `secrets: inherit` **(verify with the first publish dry run
 Non-reusable workflows: `workflows/.github/workflows/platform-pr.yml` (push to main → bot PR to kit updating
 `workflows_sha`, `environment: platform-bot`); `kit/.github/workflows/kit.yml` (calls `ci.yml` with `kind: kit`;
 `downstream` matrix on PRs; `integration` through `integration-test.yml` with `app-path: catalog` when a PR touches
-`packages/*/android/**`, `packages/*/ios/**` or `catalog/integration_test/**`, and on every release; `native-deps` (round-2 review SEC-30; round-3 review SE-118: builds `native-probe/`'s Android `releaseRuntimeClasspath` and iOS `Podfile.lock`/`Package.resolved`, checks `forbidden_native_groups`, fails if the result differs from the committed `native-deps.lock`; no artifacts, `lockdiff` reads the file from git, §3.3) on every PR that changes the lock, `native-deps.lock`, `platform.yaml` or `packages/*/android/**`/`packages/*/ios/**`, and on `main`; then `release` +
+`packages/*/android/**`, `packages/*/ios/**` or `catalog/integration_test/**`, and on every release; `native-deps` (round-2 review SEC-30; round-3 review SE-118: builds `native-probe/`'s Android `releaseRuntimeClasspath` and iOS `Podfile.lock`/`Package.resolved`, checks `forbidden_native_groups`, fails if the result differs from the committed `native-deps.lock`; no artifacts, `lockdiff` reads the file from git, §3.3) on every PR that changes the lock, `native-deps.lock`, `native-probe/**`, `platform.yaml` or `packages/*/android/**`/`packages/*/ios/**`, and on `main`; `tree-shake-baseline` (round 4, architect Q1: on every PR that changes `platform.yaml` or
+`tree-shake-baseline.json`, regenerates the baseline on the same read-only `--candidate` template clone `downstream`
+uses and fails if it differs from the committed file or its `flutter` ≠ `platform.flutter`); then `release` +
 `fan-out-sync` + `fan-out-push` jobs, §3.3); `kit/.github/workflows/scheduled.yml` (weekly: `outdated --min-age 7d`
 PR, `deps-health`); kit and workflows both call `lint-workflows.yml`.
 
@@ -1656,8 +1700,8 @@ into plain per-row columns where a reader needs it to interpret the numbers (sou
 
 ### 7.11 Repository gates (round 3, DECISIONS-round1 #11, SEC-01/02/03)
 The maintainer is required code owner (`CODEOWNERS` + ruleset, §3.6) for every **gate path**:
-- kit: `packages/serenity_tool/**`, `platform.yaml`, `apps.yaml`, `packages/serenity_versions/**`, every
-  `packages/*/pubspec.yaml`, `pubspec.yaml` (root), `.github/**`, `CODEOWNERS`;
+- kit: `packages/serenity_tool/**`, `platform.yaml`, `apps.yaml`, `tree-shake-baseline.json` (round 4),
+  `packages/serenity_versions/**`, every `packages/*/pubspec.yaml`, `pubspec.yaml` (root), `.github/**`, `CODEOWNERS`;
 - workflows: the whole repo;
 - each app and app-template: `serenity.yaml`, `.github/**`, `CODEOWNERS` (not `pubspec.yaml`: fan-out bumps its kit
   ref every release, and the dual-SHA check already fails any direct dependency outside the allowlist); and, until
@@ -1669,10 +1713,11 @@ The maintainer is required code owner (`CODEOWNERS` + ruleset, §3.6) for every 
   out of a PR's reach, so it can leave the gate-path list after PLT-14e too.
 - each app and app-template: the kit ancestry step (§3.2, round-3 review SEC-31) is a required part of `ci`, so a
   `pubspec.yaml` `ref` change can't pin a kit commit that isn't on kit `main`, even though `pubspec.yaml` isn't a
-  gate path.
+  gate path. It lives inline in the workflows repo's `ci.yml` and runs no kit code (round 4), so a pinned kit commit
+  can't change it.
 - kit `pubspec.lock` content: a required check `lockdiff` fails when the lock gains a package, or a package gains
   `android/`, `ios/`, `darwin/` or `hook/` code, or the committed `native-deps.lock` (base vs head, read from git;
-  round-3 review SE-118) gains a Maven, CocoaPods or SwiftPM artifact (round-2 review SEC-30), until a code owner has approved the PR (the job reads the PR's
+  round-3 review SE-118) gains a Maven, CocoaPods or SwiftPM artifact or a SwiftPM binary target (round-2 review SEC-30; binary targets round 4), until a code owner has approved the PR (the job reads the PR's
   reviews with `pull-requests: read`).
 
 The nightly agent never merges a PR that touches a gate path, not even with green checks; such PRs wait for the
@@ -1729,9 +1774,9 @@ Every item whose done-when names an emulator, simulator or native behaviour prov
 | PLT-14d | kit | `sync` round 3b keys: `android.remove`, `app_lock` derivations, `tests.android_unit` → `build-android` input, `assets/third_party_assets.json` from `ASSETS.yaml` + core licences page listing it | fixture app per key; `check` fails on `app_lock: true` without the `local_auth` allowlist entry and on an `android.remove` entry that another key derives | first app repo creation | new (round 3b) |
 | PLT-14e | kit | `sync` manages the whole `dependencies {}` block and `compileOptions` of `android/app/build.gradle.kts` (from the `android_app_dependencies` entries whose `when` matches, round-3 review ARC-74/SE-116); `check` compares it, and checks the Runner's Swift package references without writing them (round-3 review SE-117); `platform.yaml` `android_app_dependencies` + `forbidden_native_groups` (round-2 review SEC-30). Until it merges, both files are gate paths (§7.11) | an extra Maven line in a fixture app's `dependencies {}` fails `check` and `sync` restores it; a fixture with an extra remote SwiftPM reference and one with an extra local reference each fail `check` (`sync` doesn't write the pbxproj, SE-117); template app passes; second `sync` run idempotent; `when` selection (ARC-74/SE-116): units' generated block is empty except junit when `tests.android_unit` is set, a fixture notify app gets the desugaring line and `isCoreLibraryDesugaringEnabled = true` while one without `notify` gets neither, and an `apps: [steps]` entry isn't written into units; a `platform.yaml` entry with no `when` fails `check` | first app repo creation | new (SEC-30) |
 | PLT-15a | kit, wf | `release`, `fan-out-sync` (no token) and `fan-out-push` (per-repo token, `platform-bot` environment) jobs; `platform-pr.yml` in workflows; `apps.yaml` schema `{repo, state}` with no SHA, and fan-out skips `ahead` repos (ARC-72) | a kit version bump opens green bump PRs in units and template; the sync job's logs show no token; a `building` app whose `ref` is on a newer `main` SHA than the release gets no fan-out PR (job summary says "skipped: ahead") | | PLT-14 |
-| PLT-15b | kit, wf | Required `downstream` job on the PR's merge ref with `sync --candidate` (DECISIONS-round1 #10); `serenity_tool affected` (incl. `ahead`) + `platform-noop` label; `sync` no-downgrade and main-only rules (§3.3 rule 1a, ARC-72, SEC-31); `serenity_tool kit-ancestry` step in `ci.yml`, required in apps and app-template (round-3 review SEC-31); `migrate` scaffold | a kit PR that renames a used core API fails `downstream` until a codemod is added; an unaffected app's bump PR is labelled `platform-noop`; `sync --kit` to an ancestor of the app's `ref` fails; `affected` reports `ahead` for that fixture; a fixture app whose `ref` is an open kit PR's head SHA fails CI at `kit-ancestry`, and the same fixture on a kit `main` SHA passes; `sync --kit <open PR head SHA>` exits with "kit X is not on main" | | new (ARC-01/02) |
-| PLT-15c | kit | `scheduled.yml`: `outdated --min-age 7d` grouped PR, `lockdiff` required check (incl. added native artifacts from the `native-deps` job, SEC-30), `deps-health`; Dependabot for actions only with cooldown | a fixture lock gaining a native package fails `lockdiff` until approved; a fixture plugin bump that adds `com.google.android.gms:play-services-base` to its existing `android/build.gradle` is flagged as an added native artifact and fails `lockdiff` until approved, and fails `native-deps` outright as a forbidden group; a PR whose committed `native-deps.lock` is stale fails `native-deps`, and `lockdiff` passes with no artifacts present (it reads base and head `native-deps.lock` from git, round-3 review SE-118); a fixture version bump of an `app_direct_dependencies` plugin that adds a Maven artifact is flagged (it is in `native-probe`); deps-health warns on a fixture 10-month-old package | | new (SEC-04, ARC-11/24) |
-| PLT-16a | wf | `build-android` (size budget, effective-permission aapt2 diff, exported-components check, resolved native dependency check vs `forbidden_native_groups.android`, SEC-30) on top of PLT-3a (replaces A2) | units' diff and exported list match; units' `native-deps-android` artifact uploaded; units, with core's billing (`in_app_purchase` → Play Billing Library), passes the forbidden-groups check (round-3 review hand-off; PLT-13b verified it first); a fixture app with `com.google.firebase:firebase-analytics` in its classpath fails | units 1.0 | PLT-15 |
+| PLT-15b | kit, wf | Required `downstream` job on the PR's merge ref with `sync --candidate` (DECISIONS-round1 #10); `serenity_tool affected` (incl. `ahead`) + `platform-noop` label; `sync` no-downgrade and main-only rules (§3.3 rule 1a, ARC-72, SEC-31); kit ancestry step inline in `ci.yml` before `pub get`, running no kit code (bash, git, `yq`), required in apps and app-template (round-3 review SEC-31, round 4); `serenity_tool kit-ancestry` as the local equivalent; `migrate` scaffold | a kit PR that renames a used core API fails `downstream` until a codemod is added; an unaffected app's bump PR is labelled `platform-noop`; `sync --kit` to an ancestor of the app's `ref` fails; `affected` reports `ahead` for that fixture; a fixture app whose `ref` is an open kit PR's head SHA fails CI at the ancestry step, and the same fixture on a kit `main` SHA passes; a fixture whose pinned kit commit (not on `main`) patches `serenity_tool kit-ancestry` to exit 0 still fails CI; a fixture with an unknown SHA (`merge-base` exit 128) fails; a fixture whose lock `resolved-ref` differs from the pubspec `ref` fails; `sync --kit <open PR head SHA>` exits with "kit X is not on main" | | new (ARC-01/02) |
+| PLT-15c | kit | `scheduled.yml`: `outdated --min-age 7d` grouped PR, `lockdiff` required check (incl. added native artifacts from the `native-deps` job, SEC-30), `deps-health`; Dependabot for actions only with cooldown; `native-probe` as a workspace member with `sync`-written `android/`/`ios/` (round 4, architect Q2); the iOS part runs `xcodebuild -resolvePackageDependencies` after the config-only build and records SwiftPM binary targets (round 4, engineer notes) | a fixture lock gaining a native package fails `lockdiff` until approved; a fixture plugin bump that adds `com.google.android.gms:play-services-base` to its existing `android/build.gradle` is flagged as an added native artifact and fails `lockdiff` until approved, and fails `native-deps` outright as a forbidden group; a PR whose committed `native-deps.lock` is stale fails `native-deps`, and `lockdiff` passes with no artifacts present (it reads base and head `native-deps.lock` from git, round-3 review SE-118); a fixture version bump of an `app_direct_dependencies` plugin that adds a Maven artifact is flagged (it is in `native-probe`); `native-probe` resolves from the kit lock (no separate lock), `serenity_tool check` passes on it, its `android/`/`ios/` match what `sync` writes for a synthetic app with every capability, and a fixture `forbidden_native_exceptions` exclude reaches its Gradle block; the committed `native-deps.lock` has a `Package.resolved`-derived SwiftPM section (the file exists after `xcodebuild -resolvePackageDependencies`) and lists PDFium's XCFramework as a `swiftpm-binary` entry; a fixture plugin that adds a binary target, or changes its URL host, fails `lockdiff` until approved; deps-health warns on a fixture 10-month-old package | | new (SEC-04, ARC-11/24) |
+| PLT-16a | wf | `build-android` (size budget, effective-permission aapt2 diff, exported-components check, resolved native dependency check vs `forbidden_native_groups.android`, SEC-30) on top of PLT-3a (replaces A2) | units' diff and exported list match; units' `native-deps-android` artifact uploaded; units, with core's billing (`in_app_purchase` → Play Billing Library), passes the forbidden-groups check (round-3 review hand-off; PLT-13b verified it first); a fixture app with `com.google.firebase:firebase-analytics` in its classpath fails; with a fixture `forbidden_native_exceptions` `allow` entry (`via` a fixture artifact), the allowed artifact passes when every path goes through `via`, and a second fixture plugin pulling the same artifact fails (round 4, security Q2) | units 1.0 | PLT-15 |
 | PLT-16b | wf | `build-ios` (usage strings, background modes, linked frameworks vs usage keys, privacy symbol scan, resolved native dependency check over `Podfile.lock`/`Package.resolved` vs `forbidden_native_groups.ios`, SEC-30) (replaces A3) | units' unsigned `Runner.app` artifact; a fixture missing a reason fails; a fixture whose `Podfile.lock` lists `FirebaseCore` fails | units 1.0 | PLT-15 |
 | PLT-16c | wf | `integration-test` (pseudo-locales, `app-path`, `system-events`, `runner`, `ios-simulator`) (replaces A4) | units' integration run with en-XA and ar-XB screenshots | UNT-3 (round 3b, sensors R7: per-item AC tests start there) | PLT-15 |
 | PLT-16d | wf | `test-release` with provenance attestation + `release` (replaces A5, G18) | `gh attestation verify` passes on the units test APK | units 1.0 | PLT-15 |
@@ -1800,7 +1845,7 @@ Every item whose done-when names an emulator, simulator or native behaviour prov
 | PLT-48 | kit | ds W9 part 2 (`QuickAddChips`) | goldens | BSP-3 | PLT-32 |
 | **pdf-tools** | | | | | |
 | PLT-49a | kit | `serenity_pdf` writer on `pdf`: `imagesToPdf` (JPEG passthrough), `PageLayout`, `PageSizeDefaults` (round 3b split; `ThumbnailGrid` moved to PLT-40b; PDFium size is pdf-tools' PDF-E0) | 100 JPEG pages round-trip with peak memory logged; JPEG bytes unchanged inside the PDF | PDF-1 | PLT-29 + PDF-K1 (reshaped, ARC-10) |
-| PLT-49c | kit, wf | `serenity_tool`: `network_dependency_exceptions` checks (`via`, `apps`, `review_by`, upstream `importers` set, widened to `dart:io` `HttpClient`/`Socket`/`RawSocket`/`SecureSocket`/`WebSocket`; §3.1–3.2) + the PLT-54 hook (round 3b, camera request 2); `build-android.yml` network tree-shaking step, required for any app with an entry (§4; round-2 review SEC-29). PDF-E0 runs the step once on a scratch app first. Control baseline first (round-3 review SE-119): run `flutter build apk --release --target-platform android-arm64 --analyze-size` on the unmodified template app and record the `dart:_http`/socket libraries and classes it retains in `workflows/tree-shake-baseline.json` (`{flutter, retained}`; empty if none, then the original "none at all" rule stands) | the unmodified template app passes the step; fixtures: `http` via an unlisted package, in an unlisted app, an expired entry, a new importer file and a new `dart:io` `HttpClient(` use in a `via` source each fail; a fixture app whose release build retains `package:http` code (it calls `Pdfrx.createHttpClient`) fails the tree-shaking step, and the same app without that call passes | PDF-1 | new |
+| PLT-49c | kit, wf | `serenity_tool`: `network_dependency_exceptions` checks (`via`, `apps`, `review_by`, upstream `importers` set, widened to `dart:io` `HttpClient`/`Socket`/`RawSocket`/`SecureSocket`/`WebSocket`; §3.1–3.2) + the PLT-54 hook (round 3b, camera request 2); `build-android.yml` network tree-shaking step, required for any app with an entry (§4; round-2 review SEC-29). PDF-E0 runs the step once on a scratch app first. Control baseline first (round-3 review SE-119): run `flutter build apk --release --target-platform android-arm64 --analyze-size` on the unmodified template app and record the `dart:_http`/socket libraries and classes it retains in kit's `tree-shake-baseline.json` (`{flutter, retained}`; empty if none, then the original "none at all" rule stands; round 4, architect Q1: a kit gate path, regenerated by `serenity_tool tree-shake-baseline --write` on a synced template clone, checked by kit's `tree-shake-baseline` job) | the unmodified template app passes the step; a kit PR that bumps `platform.flutter` without regenerating the baseline fails; fixtures: `http` via an unlisted package, in an unlisted app, an expired entry, a new importer file and a new `dart:io` `HttpClient(` use in a `via` source each fail; a fixture app whose release build retains `package:http` code (it calls `Pdfrx.createHttpClient`) fails the tree-shaking step, and the same app without that call passes | PDF-1 | new |
 | PLT-50 | kit | core `UndoableList`; `serenity_files` iOS "Open in" forwarding | tests; iOS simulator open-in check | PDF-3 | PDF-K2 (DocumentPicker is in core since PLT-9b; handles/nudge since PLT-39) |
 | PLT-51 | — | **Retired in round 3** (ARC-10): `stampStrokes`, `rasterCompress`, `composeToFile`, page text and the PDFium spike are pdf-tools app items | — | — | PDF-K3 |
 | **meds** | | | | | |
@@ -1965,6 +2010,9 @@ gh search prs --owner serenityapps --state open --head platform/kit-X.Y.Z --json
   `com.google.android.datatransport` artifact transitively (PLT-13b; fallback in §3.3 "Play Billing").
 - (round-3 review SE-119) What a plain Flutter 3.50.4 release build retains of `dart:_http`/socket code with no
   networking package (the PLT-49c control baseline).
+- (round 4, engineer note) Whether `flutter build ios --config-only` alone writes `Package.resolved` (the job runs
+  `xcodebuild -resolvePackageDependencies` anyway), and whether `swift package dump-package` reads every Flutter plugin
+  package and checkout on the macOS runner (PLT-15c reads both on the first run).
 - (round-3 review SE-117) The exact path string Flutter 3.50.4 writes for `FlutterGeneratedPluginSwiftPackage` in
   `project.pbxproj` (PLT-14e reads it from the template app before writing the check).
 - Lucide licence file contents and the SVG→PNG icon pipeline tool (PLT-12, PLT-14).
@@ -2309,7 +2357,7 @@ Fixes for the round-2 majors; full table in `reviews/round2/resolution.md`.
 ## Change log, round-3 review fixes (2026-12-25)
 
 Fixes for the round-3 majors and the reviewers' notes; full table in `reviews/round3/resolution.md`.
-- **SEC-31:** `serenity_tool kit-ancestry`, the one online step in `ci.yml`, fails unless the `serenity_*` ref is kit
+- **SEC-31** (made inline in the workflows `ci.yml`, running no kit code, in round 4): `serenity_tool kit-ancestry`, the one online step in `ci.yml`, fails unless the `serenity_*` ref is kit
   `main` or an ancestor of it; `sync --kit` refuses non-main SHAs (`--candidate` only for `downstream`); refs must be
   full SHAs (§3.2, §3.3 rule 1a, §4, §7.11, PLT-15b).
 - **SE-116 / ARC-74:** every `android_app_dependencies` entry has a required `when` (`plugin`, `serenity_yaml`,
@@ -2321,10 +2369,27 @@ Fixes for the round-3 majors and the reviewers' notes; full table in `reviews/ro
 - **SE-118:** committed `native-deps.lock` built from `native-probe/` (every kit package and app-direct plugin);
   `lockdiff` diffs it from git, no artifacts (§1 tree, §3.3, §4, §7.11, PLT-15c).
 - **SE-119:** the tree-shaking step compares with a control baseline from the unmodified template app,
-  `workflows/tree-shake-baseline.json`, keyed by Flutter version (§4, PLT-49c; pdf-tools §8.7, PDF-E0).
+  `workflows/tree-shake-baseline.json`, keyed by Flutter version (§4, PLT-49c; pdf-tools §8.7, PDF-E0). Moved to
+  kit's `tree-shake-baseline.json` in round 4.
 - **Architect notes:** `downstream` syncs to the PR's merge ref; only a kit PR sets `apps.yaml` `state: released`, and
   `state` gates nothing (§3.3); `TrashRow` and the label types are defined in `serenity_ui` (§2.3, §5 W7, PLT-39b).
 - **UX note:** `RecentlyDeletedLabels.deletedDaysAgo` and `MissingMediaLabels.groupTitle` are `String Function(int)`
   with ICU plurals in en/pt/es (§5 W7, PLT-39b).
 - **Security hand-off:** Play Billing transitive-GMS verify in PLT-13b with an exclude-then-allow fallback through
   `forbidden_native_exceptions`; PLT-16a asserts units passes (§3.1, §3.3, Not verified).
+
+## Change log, round-4 review fixes (2026-12-25)
+
+All four round-4 questions and both engineer notes were accepted with the reviewers' recommended answers, so none is
+left for the maintainer; table in `reviews/round4/resolution.md`.
+- **Architect Q1:** the tree-shake baseline moved to kit `tree-shake-baseline.json` (gate path), regenerated in the
+  PR that bumps Flutter and checked by a kit job; `build-android.yml` reads it from the pinned kit (§1, §3.3, §4,
+  §7.11, PLT-49c; pdf-tools §8.7, PDF-E0).
+- **Architect Q2:** `native-probe` is a kit workspace member resolving from the kit lock; `sync` writes its
+  `android/`/`ios/` with every capability and every `forbidden_native_exceptions` entry (§1, §3.3, PLT-15c).
+- **Security Q1:** the kit ancestry step is inline in the workflows `ci.yml`, before `pub get`, runs no kit code,
+  checks pubspec refs and lock `resolved-ref`s and fails on any non-zero exit; fixture with a patched tool (§3.2, §4,
+  §7.11, PLT-15b).
+- **Security Q2:** an `allow` entry enforces `via` on every path to the artifact (§3.1, §3.3, PLT-16a).
+- **Engineer notes:** `xcodebuild -resolvePackageDependencies` in `native-deps`; SwiftPM binary targets recorded from
+  `swift package dump-package` (§3.3, PLT-15c, Not verified).
