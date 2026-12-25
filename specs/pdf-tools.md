@@ -285,16 +285,21 @@ What A means, concretely:
    `network_dependency_exceptions` entry):** a separate step in `build-android.yml` runs
    `flutter build apk --release --target-platform android-arm64 --analyze-size` (its own step, because
    `--analyze-size` can't share `--split-debug-info` with the release build; exact flags verified in PDF-E0) and
-   fails if the code-size JSON lists any `package:http/` library or retained `dart:_http` / `dart:io` HTTP/socket
-   code. Dart AOT tree-shaking keeps the same code on iOS and Android here (both use pdfrx_engine's native path, not
+   fails if the code-size JSON lists any `package:http/` library at all, or any `dart:_http` / `dart:io` HTTP/socket
+   library or class beyond the **control baseline**: what the unmodified template app retains at the same Flutter
+   version (`workflows/tree-shake-baseline.json`, recorded in PLATFORM PLT-49c; round-3 review SE-119), so code every
+   Flutter release build keeps can't make this check, or PDF-E0, fail for the wrong reason. Dart AOT tree-shaking keeps the same code on iOS and Android here (both use pdfrx_engine's native path, not
    the web one), so this one Linux check covers the iOS build too. What CI proves is exactly this: **the release
-   build contains no `http` code (it is tree-shaken out), and CI fails if an upgrade changes that.** On top of it,
+   build contains no `package:http` code and no HTTP/socket code beyond what a plain Flutter app keeps (it is
+   tree-shaken out), and CI fails if an upgrade changes that.** On top of it,
    Android release has no `INTERNET` permission (aapt2 permission diff in `build-android.yml`), so even retained
    code would fail at the OS there; iOS has no such switch and relies on this check.
-5. **Fallback to B** when check 4 fails (some `http` or socket code is retained in the release build), when check 3
+5. **Fallback to B** when check 4 fails (some `http` code, or socket code beyond the template baseline, is retained
+   in the release build), when check 3
    shows a new network importer that can't be shown unreachable, or when either check can't be kept green. That
    switch is an ADR (`0003-pdfrx-fork.md`) and a maintainer question; nightly runs don't make it. PDF-E0 runs check 4
-   once before any app code: if `http` is retained even then, option A's premise is false and the fallback-B ADR
+   once before any app code, after the same step on the unmodified template app as the control: if `http` is
+   retained beyond that baseline even then, option A's premise is false and the fallback-B ADR
    goes to the maintainer before PDF-1 starts.
 
 ## 9. Risks and unknowns
@@ -335,7 +340,7 @@ repo is created when PDF-1 starts (ARC-23).
 | Id | Item | Done when |
 | --- | --- | --- |
 | PDF-K2 | (= PLATFORM PLT-50) kit: `UndoableList` (core), iOS open-in (files); `DocumentPicker` is in core since PLT-9, `DraggableHandle` in ui since PLT-39, `NudgePad` since PLT-22c | tests, goldens |
-| PDF-E0 | Spike (was PLT-49's signature spike): vector stroke stamping through `pdfium_dart`; 150 MB `saveTo` peak memory on the reference phone; whether PDFium loads under host `flutter test` on ubuntu (pinned, cached, no runtime download); a scratch app that calls `openFile`/`openData`, render, `saveTo` and `loadText` built with the §8.7 item 4 `--analyze-size` step (flags verified) | ADR `0002-pdf-engine.md` with numbers, including the code-size result: no `package:http/` or `dart:_http` code retained. If it is retained, PDF-E0 ends with the fallback-B ADR (`0003-pdfrx-fork.md`) as a maintainer question, and PDF-1 waits for the answer (SEC-29) |
+| PDF-E0 | Spike (was PLT-49's signature spike): vector stroke stamping through `pdfium_dart`; 150 MB `saveTo` peak memory on the reference phone; whether PDFium loads under host `flutter test` on ubuntu (pinned, cached, no runtime download); the §8.7 item 4 `--analyze-size` step (flags verified) run first on the unmodified template app as the control baseline (round-3 review SE-119; the JSON's `dart:_http`/socket nodes are recorded for PLATFORM PLT-49c's `workflows/tree-shake-baseline.json`), then on a scratch app that calls `openFile`/`openData`, render, `saveTo` and `loadText` | ADR `0002-pdf-engine.md` with numbers, including the code-size result: no `package:http/` code retained and no `dart:_http`/socket code beyond the template baseline. If more is retained, PDF-E0 ends with the fallback-B ADR (`0003-pdfrx-fork.md`) as a maintainer question, and PDF-1 waits for the answer (SEC-29) |
 | PDF-1 | App from template, `serenity.yaml` (incoming pdf/images, open-with pdf, `haptics: false`), `platform.yaml` `network_dependency_exceptions` + `app_direct_dependencies` entries (code-owner review), fixtures folder + `tool/fixtures/README.md` + ASSETS.yaml | green CI incl. the §8.7 checks and the release-build tree-shaking check (item 4); a scratch commit importing `package:http` turns CI red; a scratch commit calling `Pdfrx.createHttpClient` turns both the policy check and the tree-shaking check red |
 | PDF-E1 | `PdfEngine` interface + `PdfiumEngine`: open (500 MB cap, password), render, flags, info, `pageText`, `composeToFile` via `saveTo` (+ own file writer if PDF-E0 says so); `pdfium_port.dart`; `FakePdfEngine` | round-trip tests on fixtures (order, rotation, 300 pages); `pageText` fixture test; port covered by the emulator test |
 | PDF-2 | Domain: Workspace editor, RangeSpec parser, SplitPlan, naming | 100% |
@@ -367,7 +372,7 @@ repo is created when PDF-1 starts (ARC-23).
    `openUri` download path and a build hook, and the app never references them (CI-checked). CI proves the release
    build contains no `http` code (tree-shaken), and fails if an upgrade changes that; this covers iOS too. Android
    release also has no INTERNET permission. The monthly check fails if upstream adds a new `http` importer or any
-   `dart:io` socket/HTTP class. If PDF-E0 finds `http` code retained, this question comes back to you as the fork
+   `dart:io` socket/HTTP class. If PDF-E0 finds `http` code retained beyond what a plain Flutter app keeps, this question comes back to you as the fork
    ADR before PDF-1. A fork would cost a merge on every upstream release for one nightly agent and loses
    verified-publisher and PDFium pin tracking.
 
