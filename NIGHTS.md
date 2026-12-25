@@ -1,0 +1,36 @@
+# How the nightly runs work
+
+Every night from 00:07 to 06:30 (São Paulo time) the build session works through
+[BACKLOG.md](BACKLOG.md) without stopping and without asking the maintainer.
+The routine wakes it every hour until 05:07, so a run that ends early is picked
+up again.
+
+## Start of every run
+1. Make sure Flutter stable is installed (verify the SDK archive's SHA-256 against Google's release list) and analytics are off.
+2. Read this file, `BACKLOG.md` and `DECISIONS.md` on `main`.
+3. Check open PRs in every serenityapps repo. Finish those first: fix red CI, solve merge conflicts, merge when green.
+
+## The loop (repeat until 06:30)
+1. Take the first item in `BACKLOG.md` with status `todo` whose dependencies are `done`.
+2. Branch `<item-id>-<short-name>`, build it, add tests, run format, analyze and tests locally.
+3. Open a PR that names the item id. Wait for CI.
+4. CI green: squash-merge, set the item to `done` in `BACKLOG.md` (same night, small PR to `roadmap`), update the repo's `docs/STATUS.md`.
+5. Go straight to the next item. Never stop at a milestone.
+
+## When a choice comes up
+Pick the sensible option that is easy to undo, write one line in `DECISIONS.md`
+(date, item, choice, why), and carry on. Only these wait for the maintainer:
+- anything that spends money, publishes to a store, or makes a production release;
+- org settings, billing, store accounts, signing keys and secrets;
+- creating public repos (the session can only create private ones).
+
+## When something is blocked
+- CI fails: find the root cause and fix it, up to 3 attempts. Never skip or disable a test.
+- Still blocked, or it needs the maintainer: set the item to `blocked`, write why in `BACKLOG.md`, open an issue labeled `needs-vitor` in `roadmap` with the link and steps for him, and take the item named in its **If blocked** column.
+
+## Rules that always hold
+- One app at a time. The next app starts when the current one is **store-ready** (everything done except the store steps that need the maintainer's accounts).
+- No data collection, ads, analytics or crash SDKs. Only the permissions a feature strictly needs.
+- Every user-facing string translated (en, pt, es at least); every control accessible.
+- Shared packages and workflows are pinned by commit SHA.
+- Nothing is posted in the chat at night. End the night with one line on the task: what merged, what's next, what's blocked.
