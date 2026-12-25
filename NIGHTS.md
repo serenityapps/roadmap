@@ -29,6 +29,7 @@ Pick the sensible option that is easy to undo, write one line in `DECISIONS.md`
 - Still blocked, or it needs the maintainer: set the item to `blocked`, write why in `BACKLOG.md`, open an issue labeled `needs-vitor` in `roadmap` with the link and steps for him, and take the item named in its **If blocked** column.
 
 ## Rules that always hold
+- **Until the maintainer has reviewed the app specs (Dec 25 request):** do only section A, plus A0 items G1, G4, G5, G6, G8, G10, G11 and G19. Hold G2 (the shared `kit` repo in the platform spec replaces it), G7 and every B item: units features wait for the reviewed spec.
 - Every PR follows [ENGINEERING.md](ENGINEERING.md) and answers its §18 checklist before merging. Every release passes [DELIGHT.md](DELIGHT.md). Nothing breaks [ANTI-FEATURES.md](ANTI-FEATURES.md).
 - No app after units starts until the maintainer has picked apps 2 to 20 (Dec 25). Sections C to H in the backlog are placeholders.
 - The supporter prompt keeps the maintainer's spec (10 minutes, once, three choices) until he decides on the fixes proposed in ANTI-FEATURES.md. Build its logic so wording, trigger and form can change without rework.
