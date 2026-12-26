@@ -1,14 +1,15 @@
 # ENGINEERING.md: serenityapps engineering standards
 
-Status: v1, 2026-12-25. Applies to every repo in `serenityapps`: apps, `design-system` (`serenity_ui`),
-`app-core` (`serenity_core`), `app-template` and `workflows`.
+Status: v1.1, 2026-12-26 (PLT-6: aligned with [specs/PLATFORM.md](specs/PLATFORM.md); v1 2026-12-25).
+Applies to every repo in `serenityapps`: apps, `kit` (`serenity_ui`, `serenity_core` and the other `serenity_*`
+packages; `design-system` and `app-core` moved there), `app-template` and `workflows`.
 Audience: the nightly agent first, human contributors second.
 
 Tags: **[CI]** a check fails the build · **[Lint]** the analyzer enforces it · **[Review]** the PR checklist
 covers it · **[ADR]** deviate only with a decision record in `docs/decisions/`.
 
 The gap analysis against today's repos is in [research/engineering-gaps.md](research/engineering-gaps.md);
-its fix items are in [BACKLOG.md](BACKLOG.md) section A0.
+its fix items are in [BACKLOG.md](BACKLOG.md) section A0, now mostly replaced by PLATFORM §8 items.
 
 ## 0. Non-negotiables
 1. No ads, analytics, crash-reporting, attribution or growth SDKs, including transitive ones. **[CI]**
@@ -20,9 +21,9 @@ its fix items are in [BACKLOG.md](BACKLOG.md) section A0.
 7. Never weaken a check to get green: no lowered thresholds, unexplained `// ignore:`, skipped or deleted tests, or unexplained golden updates. **[Review]**
 
 ## 1. Toolchain
-- One exact Flutter version for the org (now **3.50.4**), in every `pubspec.yaml` under `environment: flutter:`. CI reads it with `flutter-version-file`; never `channel: stable`. **[CI]**
-- Dart `sdk: ^3.14.0`.
-- Flutter upgrades: one org-wide PR series, in order workflows → design-system → app-core → template → apps, each green before the next. Monthly backlog item.
+- One exact Flutter version for the org (now **3.50.4**), set once in `kit/platform.yaml` (`flutter:`) and copied into every `pubspec.yaml` under `environment: flutter:` by `serenity_tool sync`; `serenity_tool check` fails on a difference. CI reads it with `flutter-version-file`; never `channel: stable`. **[CI]**
+- Dart `sdk: ^3.14.0` (`platform.yaml` `dart_sdk`). Android (compile/target/min SDK, NDK, AGP, Kotlin, Gradle) and iOS deployment-target versions also live in `platform.yaml` (PLATFORM §3.1).
+- Flutter and library upgrades: monthly item PLT-54. One kit PR bumps `platform.yaml` and runs `flutter pub upgrade --major-versions`, taking only versions published at least 7 days earlier; order workflows → kit → template → apps, each green before the next; the weekly kit-bump sweep carries it to the apps (PLATFORM §3.3).
 - Format tracked Dart files only: `dart format --output=none --set-exit-if-changed $(git ls-files '*.dart')`. **[CI]**
 - `flutter analyze` with zero issues of any severity. **[CI]**
 
@@ -71,7 +72,9 @@ serenity.yaml
 ```
 - Dependencies point down only: widgets → view models → (use cases) → repositories → services. A widget never imports `data/`; a repository never imports another repository. **[CI]**
 - `domain/` and `data/` never import Flutter widgets, so their tests are pure Dart. **[CI]**
-- Packages expose one library, `lib/<package>.dart`, exporting from `lib/src/`. **[Lint]**
+- Packages expose one library, `lib/<package>.dart`, exporting from `lib/src/`, plus at most one test-only library, `lib/testing.dart`, with fakes of the package's interfaces. **[Lint]**
+- Kit layers (PLATFORM §1, [kit ADR 0004](https://github.com/serenityapps/kit/blob/main/docs/decisions/0004-foundation-layer.md)): foundation (`serenity_time`, `serenity_text`: pure Dart, no Flutter, depending only on `intl`, `timezone`, `meta`) → `serenity_ui` → `serenity_core` → `serenity_permissions` → capability packages (never each other) → apps. A package imports only layers above it. **[CI]**
+- Plugins: each is reached through one adapter class that takes the plugin object in its constructor and holds no logic. Static plugin entry points and platform channels sit behind a one-method port in `lib/src/native/` (≤20 lines per file, no branches). Apps never import a wrapped plugin. **[CI]**
 
 ## 4. State management and dependency injection
 - **Decision:** one `ChangeNotifier` view model per screen, Commands (`Command0`/`Command1` from `serenity_core`, adapted from flutter/samples) for actions that can fail or take time, rebuilt with `ListenableBuilder`. No riverpod or bloc: one pattern across 20 small apps, no extra dependency. [Flutter architecture recommendations](https://docs.flutter.dev/app-architecture/recommendations)
@@ -134,10 +137,15 @@ use-escaping: true
 - ICU plural and select; never concatenate translations. `intl` for numbers, dates and units.
 - A smoke test per shipped locale; a right-to-left golden per screen once an RTL locale ships.
 - `serenity_core` ships translations for its own shared strings.
+- Every PR that adds strings adds en, pt and es in the same PR; there are no "translate later" items (PLATFORM §7.10).
+- pt is Brazilian Portuguese and es is neutral Latin American Spanish; pt-PT and es-ES differences come only from locale data (dates, first weekday, decimals) through `serenity_text` `RegionDefaults`. The maintainer reviews pt wording when he wants (a protocol row); es is machine-checked only, unless a reviewer is named.
+- Locales inside `serenity_text` are BCP 47 strings (`pt-BR`), not Flutter `Locale`, so the package stays pure Dart.
+- The integration run adds the pseudo-locales `en-XA` and `ar-XB` (artifacts, never store screenshots).
 
 ## 11. Theming
 - Apps use only `serenity_ui` tokens and components. **[CI]** no colour, font-size or spacing literals in app `lib/ui/**`.
-- Missing component: add it to `serenity_ui` first (own PR, tests, goldens), then bump the pin.
+- Missing component: add it to `serenity_ui` in kit first (own PR, tests, goldens), then sync the app to that green kit `main` SHA (§13.2); the app being built needs no kit release.
+- A component goes into `serenity_ui` only with 2+ named users. A single-app composite lives in that app's `lib/ui/core/`, built from `serenity_ui` primitives, and moves to kit when a second app needs it (PLATFORM §5).
 - `serenity_ui` components: semantic label, 48×48 / 44×44 minimum target, visible focus ring, contrast test per colour role (4.5:1, 7:1 high contrast), no overflow at 200% text, no animation when disabled. Theme objects implement `==`.
 
 ## 12. Testing
@@ -150,22 +158,32 @@ use-escaping: true
 | visual | golden | Every component and screen |
 | end to end | `integration_test` | One test per acceptance criterion in `PRODUCT.md`, Android emulator in CI |
 
-- **Coverage [CI]** (excluding `lib/l10n/**`, `*.g.dart`, `main.dart`): packages 100%; apps ≥95% overall and 100% for domain, data and view models; never lower than the base branch.
-- Fakes over mocks; `mocktail` only for SDK types.
+- **Coverage [CI]** (excluding `lib/l10n/**`, `*.g.dart`, `main.dart`): packages 100%; apps ≥95% overall and 100% for domain, data and view models; never lower than the base branch. The shared `ci.yml` sets the defaults (`kind: kit` 100, `kind: app` 95). In kit, `lib/src/native/**` is the only path left out of the 100% gate, and only for a package whose native paths run in the kit integration job (PLT-55); `serenity_tool check` verifies that list and the 20-line cap.
+- Fakes over mocks; `mocktail` only for SDK types and plugin adapters (§3). Each package's fakes ship in its `lib/testing.dart`.
 - Deterministic: inject clocks, seeds and timers; no real delays. A flaky test gets a `flaky` issue and a linked `skip:`, never deletion.
-- **Goldens:** built-in `matchesGoldenFile`, tagged `golden`. Per screen or component: light, dark, high-contrast light and dark, at 1.0× and 2.0× text (8 images), plus one tablet size. Generated and compared on Linux only at the pinned Flutter version; an `update-goldens` dispatch job uploads new images. PRs list each changed image and why.
+- **Time comes from `Clock`** (`serenity_time`): no `Timer(`, `Timer.periodic(`, `DateTime.now()` or `Stopwatch()` in any `lib/` outside `SystemClock`; every view model or use case with time behaviour takes a `Clock`, and tests use `FakeClock.elapse`. **[CI]** (`serenity_tool policy`)
+- **Goldens:** built-in `matchesGoldenFile`, tagged `golden`. Per screen or component, 4 variants from `serenity_test` `goldenVariants()`: light, dark, light at 2.0× text, high-contrast dark; plus one tablet image (`tabletVariant()`) of each app's main screen (critic CR-10). Generated and compared on Linux only at the pinned Flutter version; an `update-goldens` dispatch job uploads new images. PRs list each changed image and why.
 - **Accessibility, every screen [CI]:** `androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`, no exception at 2.0× text, key semantics labels, live regions for results.
-- Integration tests use `integration_test`; `patrol` only for apps with native permission dialogs **[ADR]**. Screenshots per locale are saved as artifacts.
+- Integration tests use `integration_test`, with host-side `adb` steps and pre-granted permissions; Patrol is not adopted ([kit ADR 0007](https://github.com/serenityapps/kit/blob/main/docs/decisions/0007-no-patrol.md)). Switching runners needs an org ADR. Screenshots per locale are saved as artifacts.
+- Anything that needs a real phone (latency, screen-off runs, soaks, reboots, accuracy against a physical reference) is a maintainer protocol row, never a test or a done-when (DECISIONS, 2026-12-26).
 
 ## 13. Dependencies and supply chain
 **13.1 A dependency is allowed only if all hold:** truly needed (not writable in under ~200 lines); first-party or verified publisher (else ADR); licence on the allowlist; healthy (release in the last 12 months, Android and iOS); no data collection, no closed binaries, no Google Play Services, ML Kit or Firebase; adds no undeclared permission.
-Pre-approved: `intl`, `shared_preferences`, `path_provider`, `url_launcher`, `in_app_purchase`, `share_plus`, `sensors_plus`, `sqflite`; dev: `very_good_analysis`, `mocktail`.
+- For a federated flutter.dev plugin, a release of an implementation package in use (e.g. `file_selector_android`) counts toward the 12-month rule (PLATFORM Q17, accepted Dec 26).
+- Third-party plugins are wrapped by a kit capability package (PLATFORM §2.2). An app lists a third-party package itself only when `kit/policy.yaml` `app_direct_dependencies` (or `app_direct_dev_dependencies`) allows it for that app. **[CI]**
+- Foundation packages (`serenity_time`, `serenity_text`) may depend only on `policy.yaml` `foundation_allowlist`: `intl`, `timezone`, `meta`.
 
-**13.2 Pinning:** caret constraints only, never `any`. `pubspec.lock` committed everywhere. Shared packages pinned by commit SHA, with the blessed SHAs in `SHARED_PINS.md` and a CI pin check. Actions pinned by SHA. Dependabot weekly, grouped.
+Pre-approved: `intl`, `shared_preferences`, `path_provider`, `url_launcher`, `in_app_purchase`, `share_plus`, `sqflite`; dev: `very_good_analysis`, `mocktail`. (`sensors_plus` was dropped: `serenity_sensors` is native code, [kit ADR 0005](https://github.com/serenityapps/kit/blob/main/docs/decisions/0005-native-sensors.md).)
+
+**13.2 Pinning:** caret constraints only, never `any`. `pubspec.lock` committed everywhere.
+- **One version set:** `kit/pubspec.lock` (one workspace resolution of every kit package plus `serenity_versions`) is the org's version set. `serenity_tool sync` copies its entries into each app's lock; CI runs `flutter pub get --enforce-lockfile` and `serenity_tool check` fails on any difference ([kit ADR 0003](https://github.com/serenityapps/kit/blob/main/docs/decisions/0003-lock-copy-versioning.md)).
+- **Kit SHA:** an app's kit SHA is the `ref` of the `serenity_*` git dependencies in its own `pubspec.yaml`, the same full 40-character SHA on every one; that is the single record. There is no `SHARED_PINS.md`, and `kit/apps.yaml` holds no SHA (only `{repo, state}` for the weekly sweep; ARC-72). Released apps use the latest kit release; the app being built may use any green kit `main` SHA that isn't older than its current `ref`, never a commit off `main`. CI's kit ancestry step enforces it. **[CI]**
+- Reusable workflows pinned by SHA (`kit/policy.yaml` `workflows_sha`); actions pinned by SHA. **[CI]**
+- **Dependabot:** GitHub Actions only, in `kit` and `workflows`, weekly, `cooldown: {default-days: 7}`. Off in apps and the template, where it would fight the kit lock and the pinned workflow SHA. Pub updates come from the monthly kit upgrade (§1).
 
 **13.3 Licences:** allowed Apache-2.0, MIT, BSD-2/3, ISC, Zlib, Unlicense, CC0; OFL-1.1 for fonts, CC-BY-4.0 for art (credited in `NOTICE`). Forbidden: GPL family, SSPL, non-commercial, unknown. **[CI]** licence check on every PR.
 
-**13.4 Policy script (in `workflows`, run by every repo) [CI]:** no Material or Cupertino imports; layer rules; forbidden packages (`firebase_*`, `google_mobile_ads`, `sentry*`, `*crashlytics*`, `amplitude*`, `mixpanel*`, `appsflyer*`, `adjust*`, `facebook*`, `onesignal*`, `google_mlkit*`, `posthog*`, `datadog*`, `bugsnag*`, `instabug*`, `in_app_review`); no HTTP or socket imports when `network: false`; no `any`; shared pins match; required files exist; no style literals or hard-coded strings; release APK permissions equal `serenity.yaml` exactly, and iOS usage strings match.
+**13.4 Policy checks (`serenity_tool policy` and `serenity_tool check` in kit, run in every repo by the shared `ci.yml`) [CI]:** no Material or Cupertino imports; layer rules (§3, incl. the foundation layer and no kit type named like a `widgets.dart` type); forbidden packages over the whole lock, transitives included (`firebase_*`, `google_mobile_ads`, `sentry*`, `*crashlytics*`, `amplitude*`, `mixpanel*`, `appsflyer*`, `adjust*`, `facebook*`, `onesignal*`, `google_mlkit*`, `posthog*`, `datadog*`, `bugsnag*`, `instabug*`, `in_app_review`); no HTTP or socket code and no `policy.yaml` `banned_entry_points` when `network: false`, and `network: true` only for an app listed in `policy.yaml` `network_apps`; no `any`; kit refs equal and on kit `main`, app lock equal to the kit lock, workflow SHAs equal to `workflows_sha` (§13.2); the time-source rule (§12); no literal pref keys; the `lib/src/native/` exclusion cap (§12); required files exist; no style literals or hard-coded strings; release APK permissions equal `serenity.yaml` exactly, and iOS usage strings match. `check` runs twice on every PR, with the base branch's rules and the head's, so a PR can't relax the rules that judge it. `build-android` and `build-ios` also grep the native dependency graph for `policy.yaml` `forbidden_native` (base ∪ head lists, failing closed). Allowlists, banned entry points, `forbidden_native` and exceptions live in `kit/policy.yaml` (PLATFORM §3.1).
 
 **13.5 `serenity.yaml`:**
 ```yaml
