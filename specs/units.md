@@ -350,7 +350,7 @@ ACs it implements; it's done when those are green in CI. The emulator workflow (
 
 | Id | Item | Done when | Needs |
 | --- | --- | --- | --- |
-| UNT-1 | Move to kit deps (PLT-5 does the pubspec); Flutter 3.50.4 pin; `serenity.yaml`; managed files via sync; `intl` caret | `serenity_tool check` green; app builds | PLT-5 |
+| UNT-1 | Move to kit deps (PLT-5 does the pubspec); Flutter 3.50.4 pin; `serenity.yaml`; managed files via sync; `intl` caret | `serenity_tool check` green; app builds | PLT-5, PLT-14b (sync; ARC-75) |
 | UNT-2 | Layout per §8.1: move engine to `domain/` + `data/catalog`, `UnitCatalogRepository` with `Result`, sealed `UnitConverter` (Affine only yet) | engine + repo 100%; old tests pass moved | PLT-8 |
 | UNT-3 | `ConverterViewModel` (with `Clock`) + `ConverterStateRepository` on `PrefKey` (F2); screen becomes a view; fakes in `testing/fakes` | screen has no parse/convert/format calls; VM 100%; F2 AC passes with `relaunch` | UNT-2, PLT-9a, PLT-9c, PLT-9d, PLT-11, PLT-16c |
 | UNT-4 | Adopt `serenity_text` `LocaleNumberParser` (built in kit by PLT-10) in units (F3) with "Read as" hint; `UnitInputSplitter` (suffix → unit switch, "ignored" hint) | parser table test (≥40 cases, en/pt/es) green in kit; splitter table (km, kmh, oz ambiguity, none); bug "1,000"→1 fixed in units | PLT-10 |

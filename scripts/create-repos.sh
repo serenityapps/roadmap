@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Creates the serenityapps repositories and their settings (PLATFORM.md §3.6, §10; critic round CR-07).
+# Creates the serenityapps repositories and their settings (PLATFORM.md §3.6, §10; critic round CR-07, confirmation).
 # Safe to re-run: existing repos are skipped, rulesets are updated in place, environments are idempotent.
 #
 # Usage (from the roadmap repo, signed in with an org owner account: `gh auth status`):
-#   ./scripts/create-repos.sh                 create kit + 19 app repos, ruleset on main, release environments
-#   ./scripts/create-repos.sh --dry-run       print what would happen, change nothing
-#   ./scripts/create-repos.sh --gates         after the first store release only: require code-owner review in
-#                                             kit and workflows (PLATFORM §7.11)
-#   REQUIRED_CHECKS="ci / ci" ./scripts/create-repos.sh
-#                                             also require these CI checks (comma-separated) in app repos, units and
-#                                             app-template; KIT_REQUIRED_CHECKS and WORKFLOWS_REQUIRED_CHECKS do the
-#                                             same for kit and workflows. Use the names PLT-3 writes in MAINTAINER.md;
-#                                             a check that never reports would block every PR, so leave them unset
-#                                             until then.
+#   ./scripts/create-repos.sh            create kit + 19 app repos (README only, no template), ruleset on main,
+#                                        release environments; run it again after PLT-5 to add the required checks
+#   ./scripts/create-repos.sh --dry-run  print what would happen, change nothing
+#   ./scripts/create-repos.sh --gates    at store setup, before the first release secret: require code-owner review
+#                                        in kit and workflows (PLATFORM §7.11); refuses until both have CODEOWNERS
+# Required checks: REQUIRED_CHECKS (app repos, units, app-template), KIT_REQUIRED_CHECKS, WORKFLOWS_REQUIRED_CHECKS,
+# comma-separated, one per code-judging job (PLATFORM §3.6). Unset variables are read from scripts/required-checks.env,
+# which PLT-3 commits; a variable set in the environment overrides the file. Until that file exists no check is
+# required, because a check that never reports would block every PR.
 set -euo pipefail
 
 ORG="serenityapps"
-TEMPLATE="$ORG/app-template"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CHECKS_FILE="$SCRIPT_DIR/required-checks.env"
 DRY_RUN=0
 GATES=0
 
@@ -24,7 +24,7 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run|-n) DRY_RUN=1 ;;
     --gates) GATES=1 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -134,14 +134,44 @@ apply_release_env() {
   fi
 }
 
+# Reads the three check lists from required-checks.env for any variable not already set (ARC-76). The file is parsed,
+# not sourced: only these three KEY=value lines count, and nothing in it runs.
+load_required_checks() {
+  local key value line
+  [[ -f "$CHECKS_FILE" ]] || { echo "note: $CHECKS_FILE not found (PLT-3 writes it); no required checks"; return; }
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^(REQUIRED_CHECKS|KIT_REQUIRED_CHECKS|WORKFLOWS_REQUIRED_CHECKS)=(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}"
+    value="${BASH_REMATCH[2]}"
+    value="${value#\"}"; value="${value%\"}"; value="${value#\'}"; value="${value%\'}"
+    if [[ -z "${!key+x}" ]]; then
+      printf -v "$key" '%s' "$value"
+    fi
+  done <"$CHECKS_FILE"
+}
+
+# --gates enforces nothing without CODEOWNERS files, so it refuses until PLT-16e has written both (SEC-35).
+check_codeowners() {
+  local repo missing=0
+  for repo in kit workflows; do
+    if ! gh api "repos/$ORG/$repo/contents/.github/CODEOWNERS" --jq .path >/dev/null 2>&1; then
+      echo "error: $ORG/$repo has no .github/CODEOWNERS (PLT-16e writes it); --gates would enforce nothing" >&2
+      missing=1
+    fi
+  done
+  [[ "$missing" -eq 0 ]] || exit 1
+}
+
 gh auth status >/dev/null
 MY_ID="$(gh api user --jq .id)"
+load_required_checks
+[[ "$GATES" -eq 1 ]] && check_codeowners
 
 # 1. Repositories
 if repo_exists kit; then
   echo "skip: $ORG/kit exists"
 else
-  # --add-readme gives kit a main branch, so the ruleset's pull-request rule doesn't block its first commit.
+  # --add-readme gives the repo a main branch, so the ruleset's pull-request rule doesn't block its first commit.
   run gh repo create "$ORG/kit" --public --add-readme --description "$KIT_DESCRIPTION"
 fi
 
@@ -151,11 +181,13 @@ for entry in "${APPS[@]}"; do
   if repo_exists "$name"; then
     echo "skip: $ORG/$name exists"
   else
-    run gh repo create "$ORG/$name" --public --template "$TEMPLATE" --description "$description"
+    # README only, no --template: a template copy would bring app-template's dependabot.yml into idle repos (ARC-77).
+    # The app's first PR (`serenity_tool new-app`, PLT-14c) copies the template content in.
+    run gh repo create "$ORG/$name" --public --add-readme --description "$description"
   fi
 done
 
-# 2. Rulesets (no code-owner review until the first store release, PLATFORM §7.11)
+# 2. Rulesets (no code-owner review until store setup, PLATFORM §7.11; every code-judging job required, §3.6)
 APP_CHECKS="${REQUIRED_CHECKS:-}"
 apply_ruleset kit "${KIT_REQUIRED_CHECKS:-}" "$GATES"
 apply_ruleset workflows "${WORKFLOWS_REQUIRED_CHECKS:-}" "$GATES"

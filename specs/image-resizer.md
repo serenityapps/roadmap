@@ -249,7 +249,7 @@ built in IR-4 and IR-5. `WorkDir` sessions with manifest and
 
 Rules for every item (SE-77, X1): each item adds its strings in en, pt (Brazilian) and es (neutral Latin American)
 in the same PR (DECISIONS-round1 #6); each feature item's "done when" includes the AC tests for its features. The
-repo is created when IR-1 starts (ARC-23).
+repo already exists (README only, from `scripts/create-repos.sh`); `new-app` fills it from the template in IR-1's PR (ARC-77).
 
 | Id | Item | Done when |
 | --- | --- | --- |

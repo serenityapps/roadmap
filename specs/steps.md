@@ -115,7 +115,8 @@ upsert, then ack the journal offset; iOS: query CoreMotion hours).
 ### 8.2 Native code (app-only; PLATFORM §2.2 already rejected `pedometer` in favour of ~100 lines here; realistic size ~300 lines Kotlin + ~120 Swift)
 **Android** (`android/app/src/main/kotlin/org/serenityapps/steps/`):
 - `StepCounterService` (foreground service, `foregroundServiceType="health"`, `android:exported="false"`): registers
-  `Sensor.TYPE_STEP_COUNTER` with batching (`maxReportLatencyUs` 5 min) so the CPU sleeps. **Kotlin records raw
+  `Sensor.TYPE_STEP_COUNTER` through a small `StepSensorSource` seam (production: `SensorManager`; tests: a fake that
+  emits `TYPE_STEP_COUNTER` values, because the emulator may have no step counter, SE-C1) with batching (`maxReportLatencyUs` 5 min) so the CPU sleeps. **Kotlin records raw
   samples only:** each event appends one line `{"v":1,"elapsedNs":…,"wallMs":…,"counter":…,"bootCount":…}` to the
   journal `files/step_samples.jsonl` (append + fsync; a torn last line is skipped by the reader), and keeps one
   trivial running number for the notification (today's sum since the service's first sample of the local day,
@@ -211,7 +212,7 @@ integration test for its own ACs; STP-11 only reviews wording.**
 | STP-1 | Repo from template, serenity.yaml, PRODUCT.md (F1–F15) | CI green; Today renders with a fake source |
 | STP-2 | Domain: CounterFolder (raw samples → hours: deltas, reboot by counter drop or boot count, hour split, midnight, torn lines), DayAggregator (gaps), DistanceEstimator | 100% coverage with recorded fixture sequences |
 | STP-3 | DB v1 + StepRepository/GoalRepository + fakes; migration fixtures; value limits | Repo tests: idempotent upsert, corrupt journal line skipped and logged, out-of-range values refused |
-| STP-4a | Android native: StepCounterService (raw-sample journal, notification running sum + throttle) | JVM unit tests for `SampleJournal`, `NotificationThrottle`; emulator run with `adb emu sensor` step events reaches the journal (real counts: protocol row STP-P2) |
+| STP-4a | Android native: StepCounterService behind a `StepSensorSource` seam (raw-sample journal, notification running sum + throttle) | JVM unit tests for `SampleJournal`, `NotificationThrottle`; an instrumented or JVM test feeds fake `TYPE_STEP_COUNTER` events through `StepSensorSource` into the service and they reach the journal; if STP-0a found an emulator step counter, an `adb emu sensor` run is added too (real counts: protocol row STP-P2) |
 | STP-4b | Android native: StepChannel (drain/ack, live samples) + StepBootReceiver | JVM unit test for `shouldRestart`; `system-events` phase: BOOT_COMPLETED with counting on → `isRunning`; Dart integration test drains a fixture journal through the channel |
 | STP-5 | Today screen + VM (states: first run naming both dialogs, counting, not counting, denied, no sensor; supporter slot) | Goldens ×4 + a11y; F1, F2, F3, F4 (Dart side), F12, F14 ACs |
 | STP-6 | **Later (critic CR-14):** iOS native Pedometer + backfill, only if the maintainer asks for iOS | — |

@@ -250,7 +250,8 @@ incl. `TimerReadout`, `ReorderList`, `VolumeSlider`, `DurationPicker`), PLT-12 (
 schema), `PrefKey` (PLT-9), `serenity_test` `relaunch()`.
 
 Every item adds its strings in en, pt (Brazilian) and es (Latin American) in the same PR and writes the integration
-tests for its own ACs (DECISIONS-round1 #6); WNZ-13 only reviews wording and takes screenshots.
+tests for its own ACs (DECISIONS-round1 #6); WNZ-13 reviews wording, takes screenshots and carries
+the `isIdle` tests (§5, CR-16).
 
 | Id | Item | Done when |
 | --- | --- | --- |
@@ -261,7 +262,7 @@ tests for its own ACs (DECISIONS-round1 #6); WNZ-13 only reviews wording and tak
 | WNZ-5 | `MixSession` use case on fakes: layers, loop frames, live toggle vs select, fades, limit, interruptions via `FakeAudibleSession`, resume last (F3–F5, F10, F11, F13) | Use-case tests per AC incl. `relaunch()` |
 | WNZ-6 | Sounds screen with app-local mixer tile and generated noises; first-launch "Deep brown noise" preselected (F4, F10, F15) | Goldens ×4 + tablet; a11y; integration test fresh install → Play in 1 tap |
 | WNZ-7 | Background playback through `AudibleSession` + lock screen + sleep timer with cancellable fade, chip presets (F6, F7) | Integration test on fakes incl. +15 mid-fade; emulator 1 h screen-off run (real phone overnight: protocol row WNZ-P1) |
-| WNZ-8 | MVP recorded sounds processed and logged (needs WNZ-2 answer) (F2 MVP) | `serenity_tool check` green; `docs/sounds.md` seam results; maintainer listening note |
+| WNZ-8 | MVP recorded sounds processed and logged (needs WNZ-2 answer) (F2 MVP) | `serenity_tool check` green; `docs/sounds.md` seam results (listening by ear is protocol row WNZ-P2) |
 | WNZ-9 | Saved mixes: save/load/delete (F9 MVP) | `relaunch()` persistence test |
 | — | **MVP done**: test build to maintainer | |
 | WNZ-10 | Remaining sounds, starter mixes, reorder, fade length, mix-with-others (F2, F8, F9, F12) | Tests; the core licences page lists every sound |

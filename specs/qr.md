@@ -48,7 +48,7 @@ Why ours is still worth installing:
 3. **Scan from a photo or screenshot inside the same app** (also via the share sheet), with the same safe preview,
    and without Google Lens or a Google account. (iOS Photos and Google Lens can read codes in screenshots too, so
    store text never claims built-ins can't; critic CR-12.)
-4. **Make codes**, including a Wi-Fi code for guests and a contact card; built-ins only read.
+4. **Make codes** for a link, text, any Wi-Fi network (not just the one you're on) or a contact card, in the same app that scans them. (Android can share the current Wi-Fi as a QR from Settings, so store text never claims built-ins can't make codes.)
 5. **Typed content, explained:** Wi-Fi password revealed on tap and copyable, contact preview, calendar event
    preview, Pix payment payload shown as payee/amount/key (useful in Brazil; we never pay).
 6. **Same app on Android without Play services**, which matters on de-Googled phones and Huawei.
@@ -227,7 +227,7 @@ way and bill-split shows codes too (`CodePreview`), so each has two or more name
 
 | Package | Publisher | Licence | GMS/ML Kit/Firebase | Network | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `flutter_zxing` 4.2.0 (via `serenity_barcode`, PLATFORM round 2) | khoren.dev (verified) | MIT; zxing-cpp Apache-2.0 | none ("no ML Kit, no Google Play services, no network", README; source checked) | `readBarcodeImageUrl` exists, never called; no HTTP import in `lib/` (grep, 4.2.0) | Built from source with a native build hook. Brings `camera` (already in kit), `image_picker` (in kit), `image`, `intl`, `logging`, `web`. We import only `core.dart` and `content.dart` (inside kit; the app never imports it); its scanner widgets are unused and tree-shaken. Its content parsers (Wi-Fi, vCard, vEvent, geo) save us ~800 lines; Pix isn't among kit's `BarcodeContent` types, so `PixParser` stays in the app (SE-43). `readBarcodeImageUrl` is a banned entry point in `platform.yaml` (PLATFORM SEC-09) |
+| `flutter_zxing` 4.2.0 (via `serenity_barcode`, PLATFORM round 2) | khoren.dev (verified) | MIT; zxing-cpp Apache-2.0 | none ("no ML Kit, no Google Play services, no network", README; source checked) | `readBarcodeImageUrl` exists, never called; no HTTP import in `lib/` (grep, 4.2.0) | Built from source with a native build hook. Brings `camera` (already in kit), `image_picker` (in kit), `image`, `intl`, `logging`, `web`. We import only `core.dart` and `content.dart` (inside kit; the app never imports it); its scanner widgets are unused and tree-shaken. Its content parsers (Wi-Fi, vCard, vEvent, geo) save us ~800 lines; Pix isn't among kit's `BarcodeContent` types, so `PixParser` stays in the app (SE-43). `readBarcodeImageUrl` is a banned entry point in `policy.yaml` (PLATFORM SEC-09) |
 | Everything else | via kit packages | | | | `gal` through `serenity_files` (§8.6) |
 
 No package for punycode: `punycode` 1.0.0 on pub.dev was last released 2021-02-25 with no verified publisher
@@ -325,7 +325,7 @@ before QR-5 (requested of PLATFORM).
 
 Rules for every item (SE-41, SE-46, X1): each item adds its strings in en, pt (Brazilian) and es (neutral Latin
 American) in the same PR (DECISIONS-round1 #6); each feature item's "done when" includes the widget or integration
-test for its features' ACs. The repo is created when QR-1 starts (ARC-23).
+test for its features' ACs. The repo already exists (README only, from `scripts/create-repos.sh`); `new-app` fills it from the template in QR-1's PR (ARC-77).
 
 | Id | Item | Done when |
 | --- | --- | --- |
@@ -346,7 +346,7 @@ test for its features' ACs. The repo is created when QR-1 starts (ARC-23).
 | QR-11 | History export/import + CSV escaping + import validation (F16) | F16 AC test; injection fixture test; envelope `v1` fixture |
 | QR-12 | Generate contact/phone/SMS/email + barcodes with check digits (F17, F18) | F17/F18 AC tests; round-trips |
 | QR-13 | Share intake (F19), haptics (F20), settings row (F21) | F19–F21 AC tests; Android intent-filter integration test |
-| QR-14 | 1.0 release PR: DELIGHT pass, emulator perf numbers, store answers (store text checked against §3 item 3: no "built-ins can't" claim), `docs/device-protocol.md` | release checklist done |
+| QR-14 | 1.0 release PR: DELIGHT pass, emulator perf numbers, store answers (store text checked against §3 items 3 and 4: no "built-ins can't" claim), `docs/device-protocol.md` | release checklist done |
 
 ### Maintainer protocol (critic CR-02: not done-whens; on the `test-build` APK whenever you choose)
 

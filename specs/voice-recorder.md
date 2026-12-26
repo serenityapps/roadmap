@@ -227,7 +227,7 @@ lib/
   managed manifest entries from `serenity.yaml` (`android.foreground_services: [microphone]`).
 - iOS: `UIBackgroundModes: [audio]` from `serenity.yaml`; the audio session has one owner in kit (PLATFORM SE-10,
   requested): `AudioSessionPolicy.record` during recording (`record` told to leave the session alone; PLATFORM round 3b),
-  `.playback` for the player. VR-0 confirms the call order on a device and the ADR pins it.
+  `.playback` for the player. VR-0 confirms the call order on the simulator (a real iPhone only if voice-recorder ever ships on iOS, §7.12) and the ADR pins it.
 - Kit native code listed in §8.4 (remux, free space).
 
 ### 8.6 Data model and migrations
@@ -283,18 +283,18 @@ and VR-K2 = PLT-38 (PLATFORM round 2 ids; PLT-38 ships `FreeSpace` instead of `S
 
 Rules for every item (SE-72, X1): each item adds its strings in en, pt (Brazilian) and es (neutral Latin American)
 in the same PR (DECISIONS-round1 #6); each feature item's "done when" includes the AC tests for its features. The
-repo is created when VR-1 starts (ARC-23).
+repo already exists (README only, from `scripts/create-repos.sh`); `new-app` fills it from the template in VR-1's PR (ARC-77).
 
 | Id | Item | Done when |
 | --- | --- | --- |
-| VR-0 | Spike on the emulator/simulator (real phones: protocol row VR-P2): AAC stream + ADTS file + kill (`adb shell am kill`) + remux; activity destruction with "Don't keep activities"; amplitude in stream mode; SoLoud M4A memory and speed vs `just_audio`; iOS session call order | ADR `0002-recording-and-playback.md` with numbers, the chosen player and (if needed) the activity-destruction fallback |
+| VR-0 | Spike on the emulator/simulator (emulator launched without `-noaudio`, PLATFORM §4; real phones: protocol row VR-P2): AAC stream + ADTS file + kill (`adb shell am kill`) + remux; activity destruction with "Don't keep activities"; amplitude in stream mode; SoLoud M4A memory and speed vs `just_audio`; iOS session call order | ADR `0002-recording-and-playback.md` with numbers, the chosen player and (if needed) the activity-destruction fallback |
 | VR-K1 | (= PLATFORM PLT-37) kit `serenity_mic`: crash-safe `Recorder.start/stop/recover`, native remux, WAV header repair (+ native ADTS writer if VR-0 picks fallback b) | fake tests + fixture partial ADTS file remuxes in the kit emulator job (PLATFORM SE-04) |
 | VR-K2 | (= PLATFORM PLT-38) kit `serenity_audio` `FilePlayer` (per VR-0) + `serenity_files` `FreeSpace` | fakes; emulator test for `FreeSpace`; long-file playback on the emulator |
 | VR-1 | App from template, `serenity.yaml` (mic, `foreground_services: [microphone]`, `ios.background_modes: [audio]`, `haptics: true`, removal of the plugin's boot/restart receivers); ADR `0003-microphone-fgs.md` | green CI; release permission diff exactly as §7 (derived + declared) |
 | VR-2 | Domain: models, presets, DefaultTitle, PeakAccumulator, TimeLeftEstimator, RetentionPolicy | 100% domain coverage |
 | VR-3 | DB schema 1 + RecordingsRepository (list, rename, soft delete/restore, purge after 30 days, missing-file grouping) | migration harness fixture; repo tests incl. failures and `FakeClock` purge |
 | VR-4 | `RecordingSession` use case + Recorder screen: record/pause/stop, level, timer, BigReadout announce, permission states, interruption banner (F1–F3, F11) | F1–F3/F11 AC tests; widget tests per state; integration test with FakeRecorder |
-| VR-5 | Background recording service + notification actions (F4) | Dart side tested through the port fake; emulator 5 min screen-off recording has no gap (30 min on a phone: protocol row VR-P1) |
+| VR-5 | Background recording service + notification actions (F4) | Dart side tested through the port fake; emulator 5 min screen-off recording has no gap: frames arrive at the reported rate (silence is fine; emulator launched without `-noaudio`, PLATFORM §4, SE-C4) (30 min on a phone: protocol row VR-P1) |
 | VR-6 | Recovery on launch (F5) + low-storage guard (F13) | F5/F13 AC tests; integration test with partial file fixture |
 | VR-7 | List + player with scrub/skip (F6, F7) + rename/delete/Undo/Recently deleted/share (F8–F10) + restored rows without files and the backup tip (F22) | F6–F10/F22 AC tests; goldens incl. app-local `RecordButton`; lazy-list widget test (60 fps is protocol row VR-P3) |
 | VR-8 | Quality presets + settings rows (F12, F21 part) + supporter slot (`isIdle`) + MVP polish (a11y pass, pt/es wording machine-checked, pt review is protocol row VR-P5, store listing, pseudo-locale screenshots) | F12 AC test; DELIGHT pass; `test-build` APK |

@@ -65,7 +65,7 @@ loads under `flutter test`, otherwise in the emulator integration job, SE-06).
 | --- | --- | --- | --- |
 | F1 | Open PDF | "Open PDF" opens the system document picker filtered to PDF (multi-select); chosen files load into the page grid; a non-PDF or broken file shows "This file isn't a PDF we can open" next to its name; others still load | MVP |
 | F2 | Open with / share intake | Android `VIEW` and `SEND`/`SEND_MULTIPLE` for `application/pdf` open the grid with the file(s); iOS "Open in…" through document types (no share extension needed) **(verify iOS open-in flow with `receive_sharing_intent` or a 20-line handler, §8.5)** | MVP |
-| F3 | Page grid | `ThumbnailGrid` shows every page (lazy render, ~180 px thumbnails cached in memory with an LRU cap); each tile shows page number, source file colour band + label (letter A/B/C, not colour only) and rotation; a 300-page fixture scrolls at 60 fps on the reference phone | MVP |
+| F3 | Page grid | `ThumbnailGrid` shows every page (lazy render, ~180 px thumbnails cached in memory with an LRU cap); each tile shows page number, source file colour band + label (letter A/B/C, not colour only) and rotation; a 300-page fixture scrolls with perf logged on the emulator; 60 fps on a phone is protocol row PDF-P2 (*device*) | MVP |
 | F4 | Select pages | Tap to select (checkbox overlay), "Select all", "Select range…" dialog ("3-5, 8"); selection count in the toolbar; screen readers announce "Page 4, selected" | MVP |
 | F5 | Reorder | Long-press drag *and* "Move" action (Move to start / end / after page N; Move up/down for one page); result order is what `composeToFile` writes (round-trip test reads the output page order) | MVP |
 | F6 | Rotate | "Rotate" turns selected pages 90° right on each tap; its menu also offers "Rotate left" (UX-56); output pages have the expected `/Rotate` (test) | MVP |
@@ -322,7 +322,7 @@ PLT-50 (`UndoableList`, iOS open-in), `WorkDir` sessions + `FileSaver.saveAllTo`
 
 Rules for every item (SE-81, X1): each item adds its strings in en, pt (Brazilian) and es (neutral Latin American)
 in the same PR (DECISIONS-round1 #6); each feature item's "done when" includes the AC tests for its features. The
-repo is created when PDF-1 starts (ARC-23).
+repo already exists (README only, from `scripts/create-repos.sh`); `new-app` fills it from the template in PDF-1's PR (ARC-77).
 
 | Id | Item | Done when |
 | --- | --- | --- |

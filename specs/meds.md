@@ -9,9 +9,10 @@ allows them, a visible "next reminder" and a reminder health check, refill count
 report for your doctor (PDF + CSV). It never gives dosing or medical advice. Repo `meds`, app id `org.serenityapps.meds`.
 Store names: en **Meds: Pill Reminder** · pt **Remédios: Lembrete** · es **Medicinas: Recordatorio**.
 **Critic round (CR-15, CR-03):** meds stays in the build list only on the maintainer's answer to Q1; if kept, it is built
-last, ships on **Google Play only** (iOS 16+ Health has Medications with dose reminders; PLATFORM §7.12), in **en and pt
-only** until es medical wording has a named reviewer or the maintainer accepts machine-checked es, and it doesn't go to
-the store until the maintainer's device protocol (`docs/reliability.md`, rows MED-P1–P4) has passed once.
+in its list place (#19, before doc-scanner; SE-C2), ships on **Google Play only** (iOS 16+ Health has Medications with dose reminders; PLATFORM §7.12), in **en and pt
+only** until es medical wording has a named reviewer or the maintainer accepts machine-checked es, and its store **release** waits
+until the maintainer's device protocol (`docs/reliability.md`, rows MED-P1–P3) has passed once. Store-ready (and so
+the start of doc-scanner) doesn't wait for the protocol (PLATFORM §8, SE-C2).
 
 ## 2. Who it's for and the job
 People on regular medication (and people managing their own course of antibiotics or supplements) who want
@@ -278,7 +279,7 @@ allowlist entry), `android: {exact_alarm: schedule}`, `notify: {system_changes: 
 5. **App Store 5.1.1(ix):** apps in highly regulated fields "such as healthcare" may need to come from a legal entity,
    not an individual ([forum thread with Apple's reasoning](https://developer.apple.com/forums/thread/750018)).
    A reminder app with no services is probably fine, but enrolling the Apple account as an organization avoids the
-   question → maintainer question 2.
+   question → PLATFORM Q18 (store accounts as your LTDA).
 6. **Play policy:** Health apps declaration (Medication and Treatment Management); no misleading health claims;
    store text reviewed by the critic for claims.
 7. **Not medical advice / medical-device scope:** keeping out dosing logic, interaction checks and clinical decisions
@@ -307,7 +308,7 @@ condition is met); MED-13 keeps the wording check and the listing.**
 | MED-10 | History with `HistoryView` + day sheet | F13 AC |
 | MED-11 | Medicines list, archive, delete Undo, Recently deleted, backup export/import with value limits | F17 AC; semantic-mutation fuzz cases refused with no write |
 | MED-12 | Settings (5 app rows), Help ("how reminders work on your phone", "what Meds doesn't do", backups line), About disclaimer | goldens; copy reviewed against anti-features |
-| MED-13 | Medical wording check (en; pt machine-checked, maintainer review is protocol row MED-P4; es machine-checked and off in release until Q1's es condition), listing without claims, store answers, icon | **MVP done** (store-ready waits for protocol rows MED-P1–P3, below) |
+| MED-13 | Medical wording check (en; pt machine-checked, maintainer review is protocol row MED-P4; es machine-checked and off in release until Q1's es condition), listing without claims, store answers, icon | **MVP done**. The store *release* waits for protocol rows MED-P1–P3 (§1, below); store-ready doesn't wait for them (SE-C2) |
 | MED-14 | Supply + refill reminders | F12 AC |
 | MED-15 | Doctor report (ReportBuilder, `serenity_pdf` `PdfReportBuilder` with Noto, CSV, core `WorkDir` session files) | F14 AC (`PdfTextOracle` finds every row) |
 | MED-16 | App lock on core `AppLockGate` + `local_auth` adapter + recents hiding | F15 AC (every route, monotonic timeout, each auth outcome) |
@@ -325,7 +326,7 @@ condition is met); MED-13 keeps the wording check and the listing.**
 ## 11. Questions for the maintainer
 1. **(Sharpened in the critic round, CR-15) You held back the period tracker because you "don't want that risk
    yet". A medication reminder where a missed alert can cause harm carries at least as much risk. Keep meds in the
-   20 (built last, Google Play only, en and pt only, and not in the store until your own device protocol MED-P1–P3
+   20 (built in its list place, Google Play only, en and pt only, and not in the store until your own device protocol MED-P1–P3
    has passed once), or swap it for the next-ranked idea (breathing timer or video compressor; water is already
    in)?** Recommended: **keep it on those terms**; otherwise swap. The research shows real demand and real harm from
    the incumbents (missed reminders, data sharing), store text never promises "never miss a dose", and the protocol is
