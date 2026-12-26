@@ -11,9 +11,9 @@ Repos: **wf** = workflows, **ds** = design-system, **core** = app-core,
 | Id | Repo | Item | Done when | Depends | If blocked | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | A1 | wf | Reusable `flutter-ci.yml`: format (tracked Dart files only), analyze, test with coverage | units CI calls it and passes | none | B5 | todo |
-| A2 | wf | Reusable `build-android.yml`: release APK and AAB, uploaded as artifacts | Called from units; artifacts on the run page | A1 | B5 | todo |
+| A2 | wf | Reusable `build-android.yml`: release APK and AAB, uploaded as artifacts | Called from units; artifacts on the run page | A1 | B5 | done |
 | A3 | wf | Reusable `build-ios.yml`: iOS build without signing | Called from units; green | A1 | A4 | todo |
-| A4 | wf | Reusable `test-release.yml`: on push to main, build a release APK signed with a CI-generated throwaway key and attach it to the `test-build` pre-release | units has a release page with a downloadable APK | A2 | B5 | todo |
+| A4 | wf | Reusable `test-release.yml`: on push to main, build a release APK signed with a CI-generated throwaway key and attach it to the `test-build` pre-release | units has a release page with a downloadable APK | A2 | B5 | done |
 | A5 | wf | Reusable `publish-play.yml` and `publish-appstore.yml` (fastlane supply / pilot), skipped when secrets are missing | Workflows exist, documented, called from units and skipped green | A2, A3 | A6 | todo |
 | A6 | units, tpl, ds, core | Replace each repo's CI with calls to the shared workflows | All four green through `serenityapps/workflows` | A1, A2, A3 | B5 | todo |
 | A7 | wf | Lint the workflows themselves (actionlint, zizmor) and Dependabot for actions | CI on the workflows repo green | A1 | A6 | todo |
@@ -29,8 +29,8 @@ Do these alongside section A, in this order. Details and the P1/P2 fixes are in
 | G1 | all | Pin Flutter 3.50.4 in every pubspec (`environment.flutter`), `sdk: ^3.14.0`; shared CI reads the version file | No `channel: stable` left; CI logs show 3.50.4 | A1 | G2 | todo |
 | G2 | core, tpl, units | `SHARED_PINS.md` here; bump app-core then template to serenity_ui v0.2 SHA; pin check in shared CI | units resolves with both packages; mismatched SHA fails CI | A1 | G4 | todo |
 | G5 | all | Adopt `very_good_analysis` per ENGINEERING.md §2 and fix findings | `flutter analyze` zero issues in all four repos | A6 | G4 | todo |
-| G6 | core | `Result`, `Command0/1`, `ViewModelHost`, `AppScope`, `installErrorHandlers`, `Log` in serenity_core 0.2.0; credit flutter/samples in NOTICE | Exported, 100% coverage, CHANGELOG entry | none | G4 | todo |
-| G4 | core | Fix dropped `_flush()` future in `usage_tracker.dart`; test quick pause/resume | Test proves no usage lost | none | G7 | todo |
+| G6 | core | `Result`, `Command0/1`, `ViewModelHost`, `AppScope`, `installErrorHandlers`, `Log` in serenity_core 0.2.0; credit flutter/samples in NOTICE | Exported, 100% coverage, CHANGELOG entry | none | G4 | done |
+| G4 | core | Fix dropped `_flush()` future in `usage_tracker.dart`; test quick pause/resume | Test proves no usage lost | none | G7 | done |
 | G7 | units | `ConverterViewModel` + `UnitCatalogRepository`, folders per §3, `testing/fakes/` | Screen has no parse/convert/format calls; VM and repo 100% | G6 | B8 | todo |
 | G8 | units | Replace `intl: any` with a caret constraint; policy rejects `any` | No `any` in any pubspec | none | G7 | todo |
 | G10 | wf | Coverage gates per §12 in the shared CI | Removing a test turns CI red | A1 | G11 | todo |

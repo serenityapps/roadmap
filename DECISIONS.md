@@ -17,3 +17,6 @@ One line per decision: date · item · choice · why. Newest last.
 | 2026-12-25 | standards | Goldens use the test font, Linux only; coverage 100% packages, 95% apps | Reproducible images; reversible thresholds |
 | 2026-12-25 | standards | `sqflite` is the default SQL store when an app needs one | First-party-adjacent, no codegen |
 | 2026-12-25 | backlog | Apps 2 to 20 wait for the maintainer's picks; timelapse dropped from the proposal, tip folded into a bill splitter | Maintainer's request; weak demand evidence for timelapse |
+| 2026-12-26 | specs | All 76 maintainer decisions in QUESTIONS.md take their defaults | Maintainer: "Defaults OK", Dec 26 |
+| 2026-12-26 | PLT-3a | Test APKs built by `serenityapps/workflows` `build-android.yml` (throwaway key made in the job) and put on each app's `test-build` pre-release by `test-release.yml` | Dec 24 request; workflows PR 1, units PR 4 |
+| 2026-12-26 | process | Merge workflows PRs with a merge commit, not squash, so SHAs that apps pin stay on `main` | Apps pin workflows by SHA |
