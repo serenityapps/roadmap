@@ -29,10 +29,11 @@ Pick the sensible option that is easy to undo, write one line in `DECISIONS.md`
 - Still blocked, or it needs the maintainer: set the item to `blocked`, write why in `BACKLOG.md`, open an issue labeled `needs-vitor` in `roadmap` with the link and steps for him, and take the item named in its **If blocked** column.
 
 ## Rules that always hold
-- **Until the maintainer has reviewed the app specs (Dec 25 request):** do only section A, plus A0 items G1, G4, G5, G6, G8, G10, G11 and G19. Hold G2 (the shared `kit` repo in the platform spec replaces it), G7 and every B item: units features wait for the reviewed spec.
+- **Specs reviewed (Dec 26):** the maintainer accepted every default in [QUESTIONS.md](QUESTIONS.md). Work follows the order of play in [specs/PLATFORM.md](specs/PLATFORM.md) §8 (PLT-3a is done; next PLT-6, then the PLT items units 1.0 needs, then the UNT items in [specs/units.md](specs/units.md)). Where a PLT or UNT item says it replaces a BACKLOG item, the PLT/UNT item wins.
+- Merge only when every check on the PR passed, never with `--auto`, until the required checks are set (SEC-32).
 - Every PR follows [ENGINEERING.md](ENGINEERING.md) and answers its §18 checklist before merging. Every release passes [DELIGHT.md](DELIGHT.md). Nothing breaks [ANTI-FEATURES.md](ANTI-FEATURES.md).
-- No app after units starts until the maintainer has picked apps 2 to 20 (Dec 25). Sections C to H in the backlog are placeholders.
-- The supporter prompt keeps the maintainer's spec (10 minutes, once, three choices) until he decides on the fixes proposed in ANTI-FEATURES.md. Build its logic so wording, trigger and form can change without rework.
+- The build list is set (Dec 25): units, then the 19 apps in `specs/`, in the order of the ideas Doc. Sections C to H in the backlog are old placeholders; the specs replace them.
+- The supporter prompt follows PLATFORM §7.5 (QUESTIONS 8 and 9 accepted Dec 26): "No thanks", price shown, natural break only, no Rate button on iOS, never in meds.
 - One app at a time. The next app starts when the current one is **store-ready** (everything done except the store steps that need the maintainer's accounts).
 - No data collection, ads, analytics or crash SDKs. Only the permissions a feature strictly needs.
 - Every user-facing string translated (en, pt, es at least); every control accessible.
