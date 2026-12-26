@@ -66,12 +66,16 @@ repo_exists() {
 # Builds the ruleset JSON for one repo. $1 = comma-separated required checks (may be empty), $2 = 1 for code-owner review.
 ruleset_json() {
   local checks="$1" code_owner="$2" contexts="" c
-  IFS=',' read -r -a list <<<"$checks"
-  for c in "${list[@]}"; do
-    c="$(printf '%s' "$c" | sed 's/^ *//; s/ *$//')"
-    [[ -z "$c" ]] && continue
-    contexts+="${contexts:+,}{\"context\":\"${c//\"/\\\"}\"}"
-  done
+  # bash 3.2 (macOS /bin/bash) treats "${list[@]}" of an empty array as unbound under set -u (CR-20).
+  if [[ -n "$checks" ]]; then
+    local list=()
+    IFS=',' read -r -a list <<<"$checks"
+    for c in "${list[@]}"; do
+      c="$(printf '%s' "$c" | sed 's/^ *//; s/ *$//')"
+      [[ -z "$c" ]] && continue
+      contexts+="${contexts:+,}{\"context\":\"${c//\"/\\\"}\"}"
+    done
+  fi
   local owner_flag=false
   [[ "$code_owner" -eq 1 ]] && owner_flag=true
   local status_rule=""
