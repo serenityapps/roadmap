@@ -215,7 +215,7 @@ README, LICENSE, NOTICE, AGENTS.md (CLAUDE.md contains only `@AGENTS.md`, and li
 `docs/PRODUCT.md` (numbered acceptance criteria), PRIVACY.md, `serenity.yaml`, `docs/perf.md`, `docs/a11y.md`.
 
 ## 17. Commits, PRs and versions
-- Conventional Commit PR titles, squash-merged. **[CI]**
+- Conventional Commit PR titles, squash-merged (workflows repo: merge commits, because callers pin its SHAs). **[CI]**
 - One plan item per PR, about 400 changed lines at most (excluding generated files, goldens, ARB, locks). Branch `feat/<item-id>-slug`.
 - SemVer. Apps: `version: X.Y.Z+N` with `N = X*1_000_000 + Y*10_000 + Z*100 + build`.
 - When a merge to `main` changes `version:`, CI creates the GitHub release with the CHANGELOG section.

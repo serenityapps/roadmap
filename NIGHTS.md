@@ -6,7 +6,7 @@ The routine wakes it every hour until 05:07, so a run that ends early is picked
 up again.
 
 ## Start of every run
-1. Make sure Flutter stable is installed (verify the SDK archive's SHA-256 against Google's release list) and analytics are off.
+1. Make sure the Flutter version in `kit/platform.yaml` is installed (verify the SDK archive's SHA-256 against Google's release list) and analytics are off.
 2. Read this file, `specs/PLATFORM.md` §8, `specs/units.md` §10, `BACKLOG.md`, `DECISIONS.md`, `ENGINEERING.md`, `DELIGHT.md` and `ANTI-FEATURES.md` on `main`.
 3. Check open PRs in every serenityapps repo. Finish those first: fix red CI, solve merge conflicts, merge when green.
 
@@ -14,7 +14,7 @@ up again.
 1. Take the first item in `BACKLOG.md` with status `todo` whose dependencies are `done`.
 2. Branch `<item-id>-<short-name>`, build it, add tests, run format, analyze and tests locally.
 3. Open a PR that names the item id. Wait for CI.
-4. CI green: squash-merge, set the item to `done` in `BACKLOG.md` (same night, small PR to `roadmap`), update the repo's `docs/STATUS.md`.
+4. CI green: squash-merge (workflows repo: merge commit, so pinned SHAs stay on `main`), set the item to `done` in `BACKLOG.md` (same night, small PR to `roadmap`), update the repo's `docs/STATUS.md`.
 5. Go straight to the next item. Never stop at a milestone.
 
 ## When a choice comes up

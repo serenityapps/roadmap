@@ -247,7 +247,7 @@ no `serenity_permissions`: their only notification is the media-session one, whi
 | [flutter_image_compress](https://pub.dev/packages/flutter_image_compress) | 2.5.1 | fluttercandies.com | MIT | 2026-07-25 | no | no | none | image |
 | [pdf](https://pub.dev/packages/pdf) | 3.14.0 | nfet.net | Apache-2.0 | 2026-12-18 | no | no | — (pure Dart) | pdf (round 3: moved from meds-only; writer for meds, doc-scanner, pdf-tools). Must resolve with `image` 4.14.0 in the kit lock **(verify in PLT-49)** |
 | [home_widget](https://pub.dev/packages/home_widget) | 0.11.0 | antonborri.es | BSD-3 | 2026-12-14 | no | no | none | homewidget |
-| [wakelock_plus](https://pub.dev/packages/wakelock_plus) | 1.8.2 | fluttercommunity.dev | BSD-3 | 2026-10-22 | no | no | none | core (`ScreenAwake`) |
+| ~~wakelock_plus~~ | — | — | — | — | — | — | — | dropped 2026-12-26: pulls `http` via package_info_plus; core's `ScreenAwake` uses its own `serenityapps/screen` channel (DECISIONS) |
 | [share_plus](https://pub.dev/packages/share_plus) | 13.3.1 | fluttercommunity.dev | BSD-3 | 2026-10-01 | no | no | none | core (`ShareService`) |
 | [file_selector](https://pub.dev/packages/file_selector) | 1.1.0 (impl. `file_selector_android` 0.5.2+13, 2026-12-21; `file_selector_ios` 0.5.3+7, 2026-10-17) | flutter.dev | BSD-3 | 2025-11-21 (app-facing package) | no | no | none | core (`DocumentPicker`, import). **Fails §13.1's 12-month rule on the app-facing package**; passes if the implementation packages count (Q17). If Q17 is no: `DocumentPicker` goes native next to `FileSaver` (~80 lines, same SAF / UIDocumentPicker APIs) in PLT-26 |
 | [in_app_purchase](https://pub.dev/packages/in_app_purchase) | 3.3.2 | flutter.dev | BSD-3 | 2026-12-10 | Play Billing Library (not GMS; pre-approved) | store only | Billing lib adds `com.android.vending.BILLING` **(verify with aapt2 in PLT-16)** | core (supporter) |
@@ -322,8 +322,8 @@ abstract interface class Clock {            // SystemClock; FakeClock in testing
   Timer timer(Duration d, void Function() cb);                 // round 3 (SE-03): timers come from the clock too
   Timer periodic(Duration d, void Function(Timer t) cb);
 }
-// FakeClock.elapse(Duration) advances wall time, every stopwatch and pending timers together (on dev-only
-// `fake_async`, dart.dev). Policy (ENGINEERING §12, PLT-6): no `Timer(`, `Timer.periodic(`, `DateTime.now()` or
+// FakeClock.elapse(Duration) advances wall time, every stopwatch and pending timers together (hand-written,
+// no `fake_async`: foundation packages depend only on intl/timezone/meta; DECISIONS 2026-12-26). Policy (ENGINEERING §12, PLT-6): no `Timer(`, `Timer.periodic(`, `DateTime.now()` or
 // `Stopwatch()` in any `lib/` outside `SystemClock`; every view model or use case with time behaviour takes a `Clock`.
 
 // Trash retention (round 3b, camera 11 / data 13; moved here from core in round-2 review ARC-73: pure date
@@ -523,7 +523,7 @@ class UrlInspector {                        // pure; never resolves or fetches a
   passes `onRate: null` on iOS, which hides the Rate button (critic CR-04, §7.5).
 - Links: `SafeLauncher.open(Uri u, {bool untrusted = false, Set<String> allowedSchemes = defaultSchemes, bool
   confirmed = false})`, policy in §7.7; `StoreLinks`.
-- Device: `ScreenAwake` (wakelock_plus; `keepOnWhile(Listenable)`), `Haptics` (`selection()`, `success()`,
+- Device: `ScreenAwake` (own `serenityapps/screen` channel, handler in PLT-20; `keepOnWhile(Listenable)`), `Haptics` (`selection()`, `success()`,
   `warning()`, `error()`, `tick()`). **Core Haptics is the only switch for in-app haptic feedback** (round 3, UX-04);
   apps don't add their own "Vibrate" rows. A separate row is allowed only for a feature that *is* vibration and is
   named for it (metronome "Vibrate on each beat", focus-timer "Vibrate with block alerts" on its notification channel).
