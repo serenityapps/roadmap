@@ -1,8 +1,10 @@
 # DELIGHT.md: what makes our apps excellent
 
 Every app passes every item before a release. Mark each item ✅ in the release PR, or N/A with a one-line reason.
-Items are checked by hand, or in CI where noted. Reference devices are set in [DECISIONS.md](DECISIONS.md)
-(one mid-range Android phone and the oldest supported iPhone).
+Items are checked by hand, or in CI where noted. Reference devices are the maintainer's own phones
+([DECISIONS.md](DECISIONS.md), 2026-12-26). Rows that need a real device are **protocol** rows: the maintainer runs
+them on the test APK from the app's `docs/device-protocol.md` whenever he chooses, and the release PR marks them
+"protocol". They never hold up store-ready, except rows an app spec marks as release gates.
 
 > Delight comes from usability, not decoration. "A product can be delightful only if it is usable": get
 > function, reliability and usability right first, and add flourish last.
@@ -26,7 +28,7 @@ Why: respond within 400 ms to keep people in flow ([Doherty threshold](https://l
 Android vitals flags cold start ≥5 s, warm ≥2 s, hot ≥1.5 s ([Android vitals](https://developer.android.com/google/play/vitals/launch-time));
 our bar is stricter. Flutter's frame budget is 16 ms at 60 Hz ([Flutter perf](https://docs.flutter.dev/perf/best-practices)).
 
-- [ ] **D06** Cold start to first usable frame ≤1.0 s on both reference devices (release build, median of 5) *(proposed)*. Hard fail above 2 s.
+- [ ] **D06** Cold start to first usable frame ≤1.0 s on the maintainer's phones (release build, median of 5) *(proposed)*. Hard fail above 2 s. Protocol row: every app's device protocol has a cold-start row, logged in `docs/perf.md`.
 - [ ] **D07** Resume from background ≤500 ms, with the exact previous state (screen, input, scroll).
 - [ ] **D08** Every tap shows visual feedback within 100 ms. Results appear within 400 ms, or a progress indicator shows.
 - [ ] **D09** In the scripted core-flow profile, ≥99% of frames finish within 16 ms. Heavy work runs off the UI isolate. Long lists use lazy builders.
@@ -58,7 +60,7 @@ errors next to the field, in plain words, keeping the input ([NN/G error message
 - [ ] **D21** Every destructive action has Undo (snackbar, ≥5 s). If it truly can't be undone, the confirm dialog uses specific verbs ("Delete 3 items" / "Keep").
 - [ ] **D22** No data loss across rotation, backgrounding, process death ("Don't keep activities"), app update or low memory.
 - [ ] **D23** Storage migrations are tested in CI from every released schema version to the current one.
-- [ ] **D24** All user-created data exports to an open format (JSON or CSV) in ≤3 taps and imports back. It is in Android Auto Backup and iCloud backup, and restore is tested.
+- [ ] **D24** All user-created data exports to an open format (JSON or CSV) in ≤3 taps and imports back. It is in Android Auto Backup and iCloud backup, and restore is tested. **Large-media exception** (PLATFORM §7.4): voice recordings and scan page images are left out of Android Auto Backup, because its 25 MB quota per app would otherwise drop the app's whole backup; names and other metadata stay in, iOS backs up everything, and the app's Help points to Share / Save as file.
 - [ ] **D25** Errors appear next to their cause, keep the user's input, and name a next step. Never "Something went wrong" alone.
 
 ## 6. Accessibility
@@ -85,7 +87,7 @@ Why: functional errors and crashes are the most common complaints ([Khalid et al
 
 - [ ] **D35** 100% of features work in airplane mode. Only the store purchase sheet and store links need a network, and they explain themselves when offline.
 - [ ] **D36** Unit tests cover the core logic, goldens cover the main screens (light, dark, 2× text, right-to-left), and an integration test of the core flow passes in CI.
-- [ ] **D37** No known crash in the core flow. Play Console vitals and App Store Connect crash reports (system level, no SDK in the app) are reviewed before each release.
+- [ ] **D37** No known crash in the core flow (CI integration tests). Reviewing Play Console vitals and App Store Connect crash reports (system level, no SDK in the app) before each release is a maintainer protocol row.
 
 ## 9. Platform conventions
 Why: users expect your app to work like the others they use ([Jakob's law](https://lawsofux.com/)).

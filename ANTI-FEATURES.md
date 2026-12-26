@@ -55,25 +55,32 @@ purchases, permissions or dependencies.
 
 ## Our supporter prompt checked against these rules
 
-The current spec (maintainer, Dec 16): shown once ever after 10 minutes of total use, three equal buttons
+The original spec (maintainer, Dec 16): shown once ever after 10 minutes of total use, three equal buttons
 "Support with a one-time purchase" / "Rate in the store" / "I don't want to support", any choice closes it forever.
+The last column is the accepted rule (below) that closes each gap.
 
-| Check | Verdict | Why |
-| --- | --- | --- |
-| Nagging (9) | Pass | Shown once ever. Store the answered flag in backed-up storage so a restore doesn't show it again. |
-| Confirmshaming (10) | Mild fail | "I don't want to support" makes the user state a refusal. "No thanks" fixes it. |
-| Preselection (4) | Pass if styled right | Same size and style for all three, no default focus, stable order. |
-| Hidden cost (5) | Gap | The button must show the local price and say "one-time". If the price can't load (offline), wait. |
-| Interruption (12, 13) | Fail as specified | A plain 10-minute timer can fire mid-task or in the first session (a timer left running). |
-| Review gating (14) | Pass | No "Enjoying the app?" title, ever. |
-| Android Rate | Pass | Opening the Play listing is what Google prescribes for a button. |
-| iOS Rate | Fix | Open `https://apps.apple.com/app/id<ID>?action=write-review` (already in `serenity_core`), never the system API from a button. Risk: App Review may still read a Rate button in a dialog as a custom review prompt (5.6.1). |
-| Forced action (16, 18) | Pass with fix | Back, scrim tap or swipe-down count as "No thanks", closed forever. |
+| Check | Original spec | Why | Accepted rule |
+| --- | --- | --- | --- |
+| Nagging (9) | Pass | Shown once ever. Store the answered flag in backed-up storage so a restore doesn't show it again. | Shown in one session only; leaving without answering counts as "No thanks" |
+| Confirmshaming (10) | Mild fail | "I don't want to support" makes the user state a refusal. | "No thanks" (fix 1) |
+| Preselection (4) | Pass if styled right | Same size and style for all buttons, no default focus, stable order. | Equal style, no default focus (fix 1) |
+| Hidden cost (5) | Gap | The button must show the local price and say "one-time". If the price can't load (offline), wait. | "Support · <price> once"; offline, the card waits (fix 1) |
+| Interruption (12, 13) | Fail as specified | A plain 10-minute timer can fire mid-task or in the first session (a timer left running). | Trigger and natural-break rules (fixes 2–4) |
+| Review gating (14) | Pass | No "Enjoying the app?" title, ever. | Unchanged |
+| Android Rate | Pass | Opening the Play listing is what Google prescribes for a button. | "Rate on Google Play" on the card |
+| iOS Rate | Fix | Apple 5.6.1 treats a Rate button on an unrequested card as a custom review prompt (critic CR-04). | No Rate button on the iOS card. Rate lives only in Settings → Support and rate, opening `https://apps.apple.com/app/id<ID>?action=write-review`; `requestReview` is never called at the idle moment (that would be a second unrequested prompt, rule 9) |
+| Forced action (16, 18) | Pass with fix | Back, scrim tap or swipe-down count as "No thanks", closed forever. | A non-blocking card has no scrim to dismiss; leaving the screen or the app counts as "No thanks" |
 
-**Proposed fixes (waiting for the maintainer's decision, not built yet):**
-1. Buttons: "Support · R$ X,XX once" / "Rate on Google Play" (or "App Store") / "No thanks". Body states that nothing changes either way.
+**Accepted fixes** (maintainer, Dec 26, "Defaults OK": PLATFORM Q9, QUESTIONS 8; built in kit core by PLT-13b,
+rules in PLATFORM §7.5):
+1. Buttons, equal style, no default focus. **Android:** "Support · R$ X,XX once" / "Rate on Google Play" / "No thanks".
+   **iOS:** "Support · R$ X,XX once" / "No thanks". Body states that nothing changes either way.
 2. Trigger: ≥10 minutes total, at least the 3rd session, on ≥2 different days, not the install day.
-3. Show only at a natural break: main screen idle ≥2 s after a finished task, no field focused, nothing measuring, recording or running.
-4. Form: a non-blocking card on the main screen instead of a pop-up (or a bottom sheet with the guards above).
+3. Show only at a natural break the app declares (`SupportPromptPolicy.isIdle`): no field focused, nothing measuring,
+   recording, playing or running.
+4. Form: a non-blocking card in the normal layout below the screen's main content, never over a live preview, gauge or
+   timer; shown in one session only; screen readers hear it once and it never takes focus. An app may show no card
+   at all (`serenity.yaml supporter.card: false`); meds does (PLATFORM Q10).
 5. Settings always has Support, Rate and Restore purchase. Never show the prompt to someone who already bought.
-6. Tests: trigger rules; three identical buttons; back, scrim and × all store "declined"; goldens at 2× text and right-to-left.
+6. Tests: trigger rules; equal buttons; no Rate button on iOS; leaving the screen or closing the app stores "declined"; goldens
+   at 2× text and right-to-left.
