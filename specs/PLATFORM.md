@@ -1832,7 +1832,7 @@ when he wants; es is machine-checked only, unless a reviewer is named (§7.10).
 | **Recurring** | | | | | |
 | PLT-54 | kit | Monthly: Flutter + plugin upgrade release (first in Feb 2027), taking only upstream versions published ≥7 days earlier (SEC-04), run with the PLT-55 integration job; the plugin 12-month dates of §2.2.1; compare pdf-tools' PDFium pin with the newest `bblanchon/pdfium-binaries` release and assert no `-v8` archive (SEC-10); out-of-band release when Chrome stable notes list PDFium security fixes; re-run pdf-tools' `--analyze-size` check (no `package:http` retained). Then the agent's kit-bump PRs per app (§3.3). Kit `device-checks.md` rows that the upgrade touches go to the maintainer protocol | kit release green; bump PRs green in every built app | recurring | PLT-33 |
 
-Order of play (critic round, CR-06): PLT-3a first (test APK). **Units 1.0 needs only** PLT-1a, 1c, 2, 3, 4a, 4b, 5,
+Order of play (critic round, CR-06; CR-23): PLT-3a first (test APK), then PLT-6 (merge rule). **Units 1.0 needs only** PLT-1a, 1c, 2, 3, 4a, 4b, 5,
 6, 8, 9a, 9c, 9d, 10, 11, 12a, 12b…h, 13a, 13b, 14a, 14b, 16a, 16c, 16f: about 27 platform PRs, then units' 21 UNT
 items, so units 1.0 is roughly 48 PRs from today (about 7–10 nights at 5–7 merged PRs a night, with no failed
 nights). PLT-4c, 7, 9b, 14c, 14d, 15b, 16b and 55 land before compass; 16d and 16e before the first store upload. Then each app's own items start after the PLT items listed under it. Apps reuse
@@ -1929,7 +1929,7 @@ Added in the critic round (each is the default in this spec, so builds never wai
     only unless you name a reviewer.** Recommended: yes. The nightly agent has no phone and nobody on the project is
     a native Spanish speaker; the alternative is dropping the device rows. About 15–30 minutes per app, plus
     unattended soaks (white-noise overnight, meds 7 days) on the few apps that have one. A store release waits only
-    for the protocol rows its app spec marks as release gates (meds).
+    for the protocol rows its app spec marks as release gates (meds; white-noise's overnight soak).
 21. **Ship steps on Android only for 1.0 (no iOS build in the App Store)?** Recommended: yes. Apple Health already
     counts steps on every iPhone, the steps spec calls iOS its weakest case, and leaving it out lowers the 4.3 risk
     for the rest (steps Q2).
