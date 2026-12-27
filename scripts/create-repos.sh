@@ -3,7 +3,7 @@
 # Safe to re-run: existing repos are skipped, rulesets are updated in place, environments are idempotent.
 #
 # Usage (from the roadmap repo, signed in with an org owner account: `gh auth status`):
-#   ./scripts/create-repos.sh            create kit + 19 app repos (README only, no template), ruleset on main,
+#   ./scripts/create-repos.sh            create kit + 20 app repos (README only, no template), ruleset on main,
 #                                        release environments; run it again after PLT-5 to add the required checks
 #   ./scripts/create-repos.sh --dry-run  print what would happen, change nothing
 #   ./scripts/create-repos.sh --gates    at store setup, before the first release secret: require code-owner review
@@ -31,6 +31,7 @@ done
 
 # name|description, in build order (PLATFORM §7.12 decides which also go to the App Store)
 APPS=(
+  "breathe|Box breathing and calm breathing patterns with a gentle animated guide and haptics. Open source, offline, ad free."
   "compass|Compass with true north from the World Magnetic Model and bearing lock. Open source, offline, ad free."
   "level|Bubble level, ruler and protractor with calibration and slope units. Open source, offline, ad free."
   "magnifier|Magnifier with light, freeze and contrast filters. Open source, offline, ad free."
