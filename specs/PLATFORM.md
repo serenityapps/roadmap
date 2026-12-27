@@ -250,7 +250,7 @@ no `serenity_permissions`: their only notification is the media-session one, whi
 | ~~wakelock_plus~~ | — | — | — | — | — | — | — | dropped 2026-12-26: pulls `http` via package_info_plus; core's `ScreenAwake` uses its own `serenityapps/screen` channel (DECISIONS) |
 | [share_plus](https://pub.dev/packages/share_plus) | 13.3.1 | fluttercommunity.dev | BSD-3 | 2026-10-01 | no | no | none | core (`ShareService`) |
 | [file_selector](https://pub.dev/packages/file_selector) | 1.1.0 (impl. `file_selector_android` 0.5.2+13, 2026-12-21; `file_selector_ios` 0.5.3+7, 2026-10-17) | flutter.dev | BSD-3 | 2025-11-21 (app-facing package) | no | no | none | core (`DocumentPicker`, import). **Fails §13.1's 12-month rule on the app-facing package**; passes if the implementation packages count (Q17). If Q17 is no: `DocumentPicker` goes native next to `FileSaver` (~80 lines, same SAF / UIDocumentPicker APIs) in PLT-26 |
-| [in_app_purchase](https://pub.dev/packages/in_app_purchase) | 3.3.2 | flutter.dev | BSD-3 | 2026-12-10 | Play Billing Library (not GMS; pre-approved) | store only | Billing lib adds `com.android.vending.BILLING` **(verify with aapt2 in PLT-16)** | core (supporter) |
+| [in_app_purchase](https://pub.dev/packages/in_app_purchase) | 3.3.2 | flutter.dev | BSD-3 | 2026-12-10 | Play Billing Library 9.1.0 (via `in_app_purchase_android` 0.5.5) pulls datatransport, Firebase encoder and Play services modules; allowed only in that subtree (§3.3, `forbidden_native.allowed_via`) | store only; the library sends diagnostics to Google | `com.android.vending.BILLING`, `INTERNET`, `ACCESS_NETWORK_STATE` (verified; sync derives them, §6) | `serenity_billing` (opt in, kit ADR 0008; was core) |
 | shared_preferences, path_provider, url_launcher, intl | 2.5.6, 2.1.7, 6.3.3, 0.20.3 | flutter.dev / dart.dev | BSD-3 | 2026 | no | no | none | core (`intl` also text) |
 
 **`serenity_sensors` wraps no plugin** (round 2): it is native on both platforms (§2.3). `sensors_plus` is dropped.
@@ -964,9 +964,19 @@ banned_entry_points:            # never called anywhere; policy greps Dart for t
 forbidden_native:               # critic round (CR-05a): grepped in build-android / build-ios (§3.3)
   android: [com.google.android.gms, com.google.firebase, com.google.mlkit, com.google.android.datatransport,
             "com.google.android.play:core", com.crashlytics, com.appsflyer, com.adjust, com.amplitude, com.mixpanel,
-            io.sentry, com.facebook]   # Play Billing (com.android.billingclient) stays allowed
+            io.sentry, com.facebook]   # Play Billing (com.android.billingclient) itself is in no group
   ios: [Firebase, GoogleMLKit, MLKit, GoogleUtilities, GoogleAppMeasurement, GoogleDataTransport, FBSDK, AppsFlyer,
         Adjust, Amplitude, Mixpanel, Sentry]   # matched over Podfile.lock and Package.resolved
+  allowed_via:                  # 2026-12-27, maintainer: "Keep billing, reword text" (kit ADR 0008); the only exception
+    - parent: com.android.billingclient:billing   # a listed module passes only below this module in the tree
+      requires: serenity_billing                  # only in apps whose pubspec.lock has it
+      decision: docs/decisions/0008-billing-opt-in.md
+      android: [com.google.android.datatransport:transport-api, com.google.android.datatransport:transport-backend-cct,
+                com.google.android.datatransport:transport-runtime, com.google.firebase:firebase-encoders,
+                com.google.firebase:firebase-encoders-json, com.google.firebase:firebase-encoders-proto,
+                com.google.android.gms:play-services-base, com.google.android.gms:play-services-basement,
+                com.google.android.gms:play-services-location, com.google.android.gms:play-services-places-placereport,
+                com.google.android.gms:play-services-tasks]
 ```
 
 Dart has no BOM. Three mechanisms replace it:
@@ -1078,12 +1088,27 @@ by it. Kit's catalog covers every kit plugin (so a bad plugin bump fails at the 
 cover app-direct plugins. Together with the forbidden-package and licence scans, the aapt2 permission diff (no
 `INTERNET` in release) and the Dart network scan, that is the supply-chain check.
 
-**Play Billing (verify in PLT-13b).** `in_app_purchase` brings `com.android.billingclient:billing`, which stays
-allowed; whether it pulls a forbidden group transitively is unverified. PLT-13b runs the listing on the catalog with
-`SupporterStore` wired. If a forbidden group appears: (1) a Gradle `exclude` for it in the template's
-`build.gradle.kts` (and so in every app) plus proof that a test purchase still completes on the Play internal track
-before any release; (2) only if billing can't run without it, a maintainer question, with Q16's Data-safety answer
-revisited. Never drop the group from `forbidden_native`.
+**Play Billing (PLT-13b, decided 2026-12-27).** The check found that Play Billing Library 9.1.0 (from
+`in_app_purchase_android` 0.5.5) pulls `com.google.android.datatransport` (transport-api, transport-backend-cct,
+transport-runtime), `com.google.firebase` (firebase-encoders, -json, -proto) and `com.google.android.gms`
+(play-services-base, -basement, -location, -places-placereport, -tasks), and adds `com.android.vending.BILLING`,
+`INTERNET` and `ACCESS_NETWORK_STATE`. Billing became opt in (`serenity_billing`, kit ADR 0008), and the maintainer chose
+to keep it and reword the store text ("Keep billing, reword text") over a Gradle `exclude`. The groups stay in
+`forbidden_native`; the exception is the one `allowed_via` entry above, under these rules:
+1. **Narrow.** It names `group:artifact` modules, never a group; parent `com.android.billingclient:billing` and opt-in
+   `serenity_billing` are the only accepted values (`serenity_tool check` and `build-android` both fail anything else).
+2. **Subtree only.** `build-android` walks the `releaseRuntimeClasspath` tree with each line's ancestors: a listed
+   module passes only where the parent is above it. The same module anywhere else, including a `(*)` repeat, and any
+   other module of those groups (analytics, ads, measurement) fail.
+3. **Opt-in apps only.** It applies when the app's `pubspec.lock` has `serenity_billing`, the same signal from which
+   sync derives the three permissions (§6) and `store` picks the reworded line (§7.6); in any other app the billing
+   tree fails.
+4. **Base ∩ head.** Unlike the lists (base ∪ head), an exception counts only when the base and the head kit both have
+   it, so a PR can't add an exception that judges itself. An app therefore bumps to the kit that has it in one PR and
+   adds `serenity_billing` in the next.
+5. **Updates.** A billing update that pulls another module of a forbidden group fails until a kit PR names that module,
+   with the maintainer's say-so.
+Q16's Data-safety answer has to account for the library's diagnostics.
 
 **pdf-tools and `http` (CR-05b).** `pdfrx_engine` depends on `http` for paths we never call (`openUri` is a banned
 entry point). pdf-tools records this in an ADR (PDF-1) and the one `policy.yaml` exception above; PDF-E0 runs
@@ -1360,6 +1385,7 @@ The template ships:
   | `tests.android_unit: true` | nothing derived; the app adds `testImplementation("junit:junit:…")` to its own `dependencies {}` block (critic round) | — |
   | `app_lock: true` (round 3b; was "local_auth allowlisted") | USE_BIOMETRIC, MainActivity `FlutterFragmentActivity` | `NSFaceIDUsageDescription` |
   | `android.components` receiver with `BOOT_COMPLETED` | RECEIVE_BOOT_COMPLETED | — |
+  | `serenity_billing` in the app's `pubspec.lock` (kit ADR 0008, 2026-12-27; not a `serenity.yaml` key, so nothing can disagree with the dependency) | `com.android.vending.BILLING`, INTERNET, ACCESS_NETWORK_STATE (Play Billing Library 9.1.0's manifest) | — |
 
   **Exported components (round 3, SEC-08).** Sync writes `android:exported="false"` on every service and receiver it
   generates (kit system-change receivers, `HomeWidgetBackgroundReceiver`, notification receivers, app-owned
@@ -1547,7 +1573,8 @@ No `specialUse` FGS, no `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Boot receivers o
 
 ### 7.6 Store-listing text
 `store/listing.yaml` per locale holds the app's own title, short and full text; `serenity_tool store` appends the
-org-required block from kit (localized: open source, no data tracking, ad free, purchases optional), writes
+org-required block from kit (localized: open source, the data line, ad free and, for apps that sell the purchase,
+purchases optional), writes
 `fastlane/metadata/android/<locale>/` and `fastlane/metadata/ios/<locale>/`, and fails on length limits (Play title
 30, short 80, full 4000; App Store name 30, subtitle 30, keywords 100 **(verify limits in PLT-16)**).
 **Title lint (critic CR-11):** it also fails when a title or subtitle contains "no ads", "ad-free", "ad free", "free",
@@ -1556,6 +1583,16 @@ accent-insensitive). Apple 2.3.7 rejects descriptive or promotional terms in nam
 promotional claims in titles **(verify current wording)**; the "ad free" line belongs in the org block of the full
 description. Titles follow "Name: what it does". It also writes `store/review-note.md` from kit's App Review note
 template (§7.12).
+**Data line (2026-12-27, maintainer: "Keep billing, reword text"; kit ADR 0008).** Apps without `serenity_billing`
+keep "No data tracking: no analytics, no account, works offline" on both stores and have no purchases line. The Play
+listing of a `serenity_billing` app says instead: en "We collect no data: no analytics, no account, works offline. The
+optional purchase goes through Google Play, whose billing library sends diagnostics to Google."; pt-BR "Não coletamos
+dados: sem análises, sem conta, funciona offline. A compra opcional passa pelo Google Play, cuja biblioteca de
+faturamento envia diagnósticos ao Google."; es "No recopilamos datos: sin analíticas, sin cuenta, funciona sin
+conexión. La compra opcional pasa por Google Play, cuya biblioteca de facturación envía diagnósticos a Google." Its
+App Store listing keeps "No data tracking" (StoreKit; Apple rejects naming another platform). Kit keeps three blocks in
+`templates/store/store.yaml`: `org_block`, `org_block_billing_play`, `org_block_billing`; length limits count the
+block each store gets.
 
 ### 7.7 Links and untrusted input (round 2)
 - `SafeLauncher` default schemes `https`, `market`, `mailto` (ENGINEERING §14). A call may add only `http`, `tel`,
@@ -1992,10 +2029,8 @@ non-interactive creation needs a name and a visibility flag). The round-3 batch-
 - `audio_session` 0.2.4 exposing a becoming-noisy stream on both platforms (PLT-31b).
 - Fully-qualified class names of flutter_foreground_task 11.0.3's `RebootReceiver` and `RestartReceiver` for
   `android.remove` (VR item that adds the FGS).
-- `com.android.vending.BILLING` added by the Billing Library; Apple guideline number for Restore; store text length
-  limits (PLT-13/16).
-- Whether the Play Billing Library pulls any `com.google.android.gms` or `com.google.android.datatransport` artifact
-  transitively (PLT-13b; fallback in §3.3).
+- Apple guideline number for Restore (PLT-13). Verified 2026-12-26/27: store text length limits (PLT-16f); the Billing
+  Library's permissions and forbidden-group modules (PLT-13b; decided in §3.3).
 - What a release build of pdf-tools retains of `package:http` (the one-time `--analyze-size` check in PDF-E0, §3.3).
 - Lucide licence file contents and the SVG→PNG icon pipeline tool (PLT-12, PLT-14).
 - `receive_sharing_intent` iOS share-extension setup effort (after the Apple account) and whether it forwards
@@ -2070,3 +2105,13 @@ Applies the four lanes' confirmation majors and minors (`reviews/critic/confirm-
   (PLT-14c, §10, script).
 - Minors: `goldenVariants()` (4 + `tabletVariant()`), §7.12 "ten", emulator camera/audio flags (SE-C4), iOS symbol
   scan "or before the first iOS submission" (SEC-04), PLT-9b/14a/14b "Lands before" cells, Q22 "in its list place".
+
+## Change log, maintainer billing decision (2026-12-27)
+
+The maintainer chose "Keep billing, reword text" (DECISIONS 2026-12-27; kit ADR 0008 accepted).
+- §2.2 `in_app_purchase` row: verified permissions and modules; owner `serenity_billing`.
+- §3.1 `policy.yaml`: `forbidden_native.allowed_via`, one entry for the Play Billing subtree.
+- §3.3 Play Billing: the five rules of the exception (narrow, subtree only, opt-in apps only, base ∩ head, updates).
+- §6 derived permissions: `serenity_billing` in the lock derives `BILLING`, `INTERNET`, `ACCESS_NETWORK_STATE`.
+- §7.6 data line per store and billing; no purchases line for apps that sell nothing.
+- Workflows: Gradle on Java 21 in `build-android` and `integration-test` (AGP 9.3 lint with `in_app_purchase_android`).
