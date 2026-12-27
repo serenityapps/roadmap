@@ -26,7 +26,7 @@ purchases, permissions or dependencies.
 18. **No "rate or support to continue" gate.** [deceptive.design](https://deceptive.design/types/)
 
 ## C. Privacy and data
-19. **No network requests from app code:** no analytics, crash, ads or attribution SDKs, no remote config. CI fails on HTTP client dependencies and checks the release permission list. Only the system store sheet and store links use the network (plus any app whose `serenity.yaml` declares a network feature).
+19. **No network requests from app code:** no analytics, crash, ads or attribution SDKs, no remote config. CI fails on HTTP client dependencies and checks the release permission list. Only the system store sheet and store links use the network (plus any app whose `serenity.yaml` declares a network feature). An app that sells the supporter purchase through Google Play (`serenity_billing`) carries Google's Play Billing Library, which needs `INTERNET` and sends its own diagnostics to Google; its Play listing says so instead of "no data tracking" (maintainer, 2026-12-27: "Keep billing, reword text"; kit ADR 0008). Our code still makes no request.
 20. **No account, login, email or phone number**, required or offered.
 21. **No permission asked before the user touches the feature that needs it**, and none for unused features. Prefer system pickers. [Android permissions](https://developer.android.com/training/permissions/requesting)
 22. **No pressure after a permission is denied:** no full-screen block, no repeated rationale. "Open settings" appears only when the user taps that feature again.
