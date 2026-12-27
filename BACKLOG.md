@@ -78,6 +78,16 @@ Design-system pieces pulled in when an item needs them: search field (B5),
 icon set from an open-licensed icon font plus icon button (B7, C3), dialog (B4),
 segmented control (C5).
 
+## Next app after units: breathe (maintainer pick, Dec 27)
+
+On Dec 27 the maintainer said: "I want to build the breathing app next, want something that can do box breathing".
+Plan of record: [specs/breathe.md](specs/breathe.md) §10 (BRE items), after units 1.0 is store-ready. It is the first
+user of the audio and timer kit items (PLT-30, PLT-31a/b, PLT-32a…e), which land first.
+
+| Id | Repo | Item | Done when | Depends | If blocked | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| BRE | breathe | Breathing timer 1.0 (box breathing default), built from BRE-1 to BRE-16 in specs/breathe.md | `test-build` APK at 1.0.0; store-ready | units 1.0 (UNT-21), PLT-30, PLT-31a/b, PLT-32a…e | foreground-only MVP (specs/breathe.md R1) | todo |
+
 ## Apps 2 to 20: waiting for the maintainer's picks
 
 **Do not start any item below.** On Dec 25 the maintainer picked apps 2 to 20 from a list of 52 researched ideas
