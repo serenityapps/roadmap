@@ -182,7 +182,7 @@ through `serenity_tool sync` (§6), and manifest entries third-party plugins add
 **Keeping `serenity_core` from becoming a dumping ground (round 2).** Pure logic that several apps share but that has
 nothing to do with the app shell goes into two small *foundation* packages instead of core:
 - `serenity_time` (pure Dart): `Clock`, `SegmentClock`, calendar days (`DayKey`, `DailySeries`, `SeriesStats`,
-  `PeriodWindow`), schedules (`Recurrence`) and `TrashRetention` (ARC-73). 7 apps.
+  `PeriodWindow`), schedules (`Recurrence`), `TrashRetention` (ARC-73) and `Result` (kit ADR 0009, proposed). 8 apps.
 - `serenity_text` (pure Dart): `LocaleNumberParser`, `SignificantFormatter`, `foldForSearch`, `CsvWriter`,
   `UrlInspector` + `Punycode`. 12 apps (and core itself, for `SafeLauncher`).
 
@@ -199,6 +199,7 @@ round 3b, lives in `serenity_time` since round-2 review ARC-73: it is date arith
 | App | time | text | permissions | sensors | camera | barcode | mic | audio | notify | db | files | image | pdf | homewidget | app-only plugins / native code |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | units | | ● | | | | | | | | | | | | | |
+| breathe | ● | | | | | | | ● | | | | | | | |
 | compass | | ● | ○ | ● | | | | | | | | | | | location MethodChannel (only if compass Q1) |
 | level | | ○ | | ● | | | | | | | | | | | Android screen-density MethodChannel |
 | magnifier | | | ● | | ● | | | | | | ● | | | | Quick Settings tile service |
@@ -220,9 +221,9 @@ round 3b, lives in `serenity_time` since round-2 review ARC-73: it is date arith
 | doc-scanner | | | ● | | ● | | | | | | ● | ● | ● | | |
 
 ● uses · ○ optional (the app spec decides; the package exists anyway). Every app uses `serenity_core`, `serenity_ui`,
-`serenity_test`, `serenity_tool`. Users per package: time 7, text 12, permissions 13, sensors 2, camera 4, barcode 2,
-mic 3, audio 6, notify 4, db 10, files 7, image 3, pdf 3 (writer only), homewidget 3. interval-timer, metronome and white-noise need
-no `serenity_permissions`: their only notification is the media-session one, which Android 13+ exempts from
+`serenity_test`, `serenity_tool`. Users per package: time 8, text 12, permissions 13, sensors 2, camera 4, barcode 2,
+mic 3, audio 7, notify 4, db 10, files 7, image 3, pdf 3 (writer only), homewidget 3. breathe, interval-timer, metronome
+and white-noise need no `serenity_permissions`: their only notification is the media-session one, which Android 13+ exempts from
 `POST_NOTIFICATIONS` (§7.1).
 
 ### 2.2 Wrapped third-party plugins (all checked against ENGINEERING §13.1)
@@ -313,9 +314,10 @@ scheduled `deps-health` job is deferred until 3+ apps are in a store, critic rou
 
 Signatures are the target interface; names may change in review, shapes shouldn't.
 
-**`serenity_time`** (foundation, pure Dart; deps `timezone`, `meta`). Users: interval-timer, focus-timer, white-noise
-(`SegmentClock`); focus-timer, habits, steps, water, meds (days; round 3: focus-timer uses them, PLT-42a lands before
-it); habits, water, meds (`Recurrence`); every package and view model that needs time (`Clock`).
+**`serenity_time`** (foundation, pure Dart; deps `timezone`, `meta`). Users: breathe, interval-timer, focus-timer,
+white-noise (`SegmentClock`); focus-timer, habits, steps, water, meds (days; round 3: focus-timer uses them, PLT-42a
+lands before it); habits, water, meds (`Recurrence`); every package and view model that needs time (`Clock`).
+`Result<T>` (`Ok`/`Error`) lives here too and core re-exports it (kit ADR 0009, proposed).
 ```dart
 abstract interface class Clock {            // SystemClock; FakeClock in testing.dart
   DateTime now(); Stopwatch stopwatch();
@@ -405,7 +407,8 @@ class UrlInspector {                        // pure; never resolves or fetches a
 ```
 
 **`serenity_core`** (existing, grows). Used by all apps. Imports `serenity_ui`, `serenity_text`, `serenity_time`.
-- Architecture: `Result<T>` (`Ok`/`Error`), `Command0<T>`, `Command1<T, A>`, `ViewModelHost<T>`, `AppScope`,
+- Architecture: `Result<T>` (`Ok`/`Error`; defined in `serenity_time` and re-exported, kit ADR 0009, proposed),
+  `Command0<T>`, `Command1<T, A>`, `ViewModelHost<T>`, `AppScope`,
   `Log`, `installErrorHandlers()` (G6). Re-exports `Clock` from `serenity_time`.
 - Ids (round 3b, audio request 3): `abstract interface class IdGenerator { String uuidV4(); }`, `SecureIdGenerator`
   (`Random.secure()`, RFC 4122 v4, ~15 lines, no `uuid` package) held in `AppDependencies`; `SeededIdGenerator` in
@@ -651,7 +654,7 @@ audio-file code): `record.startStream(aacLc)` appends ADTS bytes to `<name>.part
 Gated by voice-recorder's VR-0 spike; its ADR records the fallback (WAV via PCM + encode on stop) if streaming fails.
 A-weighting, pitch detection and FFT stay in sound-meter and tuner.
 
-**`serenity_audio`**. Users: interval-timer, focus-timer, metronome, tuner, white-noise, voice-recorder.
+**`serenity_audio`**. Users: breathe, interval-timer, focus-timer, metronome, tuner, white-noise, voice-recorder.
 ```dart
 abstract interface class AudioEngineFactory {   // round 3 (SE-01): injectable; FakeAudioEngineFactory in testing.dart
   Future<Result<AudioEngine>> init(AudioProfile profile);          // cues | playback | mixWithOthers; max active voices 64
@@ -672,8 +675,9 @@ abstract interface class AudioEngine {
   Stream<AudioInterruption> get interruptions;                      // with shouldResume
 }
 class CueScheduler {                // look-ahead on playAt; offsets always computed from the anchor (no drift)
-  CueScheduler(AudioEngine e, {Duration horizon = const Duration(seconds: 2), int maxPending = 24,
-      Duration refill = const Duration(milliseconds: 500)});
+  CueScheduler(AudioEngine e, {required Clock clock, Duration horizon = const Duration(seconds: 2),
+      int maxPending = 24, Duration refill = const Duration(milliseconds: 500)});   // kit: refill runs on
+                                                                                   // clock.timer (no `Timer` in lib/)
   void start(Duration engineAnchor, CueSource source); void cancelPending(); void replace(CueSource s, {Duration? fromOffset});
 }
 abstract final class SerenitySounds { /* click, accent, sub, woodblock, beepShort, beepLong, workStart, restStart,
@@ -1492,7 +1496,7 @@ meds/focus-timer via a small native module; not in v1.
 
 | App | Mechanism |
 | --- | --- |
-| interval-timer, metronome, white-noise | `AudibleSession` over `BackgroundPlayback` (audio_service; round 3: `AudibleSession` is the only caller, so this rule is enforced once): Android `mediaPlayback` FGS (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`), iOS `audio` background mode. **The audio device keeps rendering only while a session with audible output is running** (a workout with at least one sound cue, a playing metronome including its muted trainer bars, a playing sound). Between cues the engine may render silence (`keepAlive`) for that session only; never silent audio to keep an app alive otherwise. App Review notes for interval-timer say "audible workout cues while the phone is locked" |
+| breathe, interval-timer, metronome, white-noise | `AudibleSession` over `BackgroundPlayback` (audio_service; round 3: `AudibleSession` is the only caller, so this rule is enforced once): Android `mediaPlayback` FGS (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`), iOS `audio` background mode. **The audio device keeps rendering only while a session with audible output is running** (a breathing session with sound cues on, a workout with at least one sound cue, a playing metronome including its muted trainer bars, a playing sound). Between cues the engine may render silence (`keepAlive`) for that session only; never silent audio to keep an app alive otherwise. App Review notes for interval-timer say "audible workout cues while the phone is locked", for breathe "audible breathing cues while the phone is locked" |
 | voice-recorder | Android `microphone` FGS via flutter_foreground_task, started only while the app is visible (Android forbids starting it from the background) ([types](https://developer.android.com/develop/background-work/services/fgs/service-types)); iOS `audio` background mode |
 | focus-timer | no background work: wall-clock `SegmentClock` + scheduled notifications per boundary |
 | steps | **Exception (round 2, conditional on steps Q1):** Android `health` FGS (`FOREGROUND_SERVICE_HEALTH`) registering `TYPE_STEP_COUNTER` with batching, plus the app's own boot receiver to restart counting, both only while the user's "Count steps" switch is on; Android 9+ delivers no step events to background apps without an FGS. iOS reads CoreMotion history on open (no background mode) |
@@ -1680,16 +1684,16 @@ weekly batch (about 10 minutes; `MAINTAINER.md`). Publish credentials live only 
 
 ### 7.12 Store release plan (critic round, CR-03, CR-08)
 
-Twenty small utilities from one developer, sharing one design system, one settings shell and one support card, look
+Twenty-one small utilities from one developer, sharing one design system, one settings shell and one support card, look
 like a template farm to a store reviewer. Apple's guideline 4.3 says spamming the store "may lead to your removal from
 the Apple Developer Program", which would take down every app at once, and 4.2 rejects apps that only repeat a built-in
 feature. Google Play's spam policy ("repetitive content") is the Android equivalent. So:
 
 1. **Accounts:** both stores as the maintainer's LTDA, an organisation (free D-U-N-S number), before buying either
    (Q18). One seller name on every app; Play's closed-testing rule for new personal accounts doesn't apply.
-2. **Android first, all 20,** each when it is store-ready, in build order. Build pace (weeks per app) already spaces
+2. **Android first, all 21,** each when it is store-ready, in build order. Build pace (weeks per app) already spaces
    Play submissions; never more than one new Play listing a week.
-3. **iOS only where iOS has a real gap.** The App Store gets these ten, in this order, each no earlier than two weeks
+3. **iOS only where iOS has a real gap.** The App Store gets these eleven, in this order, each no earlier than two weeks
    after its Play release and **at most one new iOS submission every two weeks** (updates to approved apps don't count):
 
    | Order | App | Why it earns an iOS slot |
@@ -1703,7 +1707,8 @@ feature. Google Play's spam policy ("repetitive content") is the Android equival
    | 7 | bill-split | no built-in splitter; works offline with groups and QR sharing |
    | 8 | image-resizer | Photos can drop location on share but can't resize, set a target size or strip the rest of the metadata in a batch |
    | 9 | pdf-tools | Files/Markup can combine and sign roughly, but not split, reorder pages across files or compress |
-   | 10 | white-noise | iOS Background Sounds exists (Accessibility) but has no mixing, sleep timer with fade or saved mixes; last because the gap is smallest |
+   | 10 | white-noise | iOS Background Sounds exists (Accessibility) but has no mixing, sleep timer with fade or saved mixes; late because the gap is small |
+   | 11 | breathe | the iPhone has no breathing guide (Apple's Mindfulness app runs only on Apple Watch, with no holds); last because the category is crowded |
 
    **Android only for now** (ten): units (Calculator and Spotlight convert units), compass (Compass app), level
    (Measure has a level), magnifier (Magnifier app), qr (Camera reads codes, Photos reads them in screenshots),
@@ -1795,6 +1800,7 @@ when he wants; es is machine-checked only, unless a reviewer is named (§7.10).
 | PLT-16e | wf, kit | publish skeletons on the `release` environment (no `secrets: inherit`), `lint-workflows` (replace the PLT-3 stubs; replaces A7, G19); `.github/CODEOWNERS` in kit and workflows with the §7.11 paths (SEC-35) | publish jobs skip green without secrets; zizmor clean (incl. its `impostor-commit` audit, **verify** it still exists); both CODEOWNERS files list exactly the §7.11 paths | first store upload (CR-06) | PLT-15 |
 | PLT-16f | kit | `serenity_tool store` + length checks (replaces G20) | fixture listing over a limit fails | units 1.0 | PLT-15 |
 | PLT-55 | kit, wf | Kit integration job: `catalog/integration_test/` host, `kit.yml` `integration` job (path-filtered + every release), Gradle JVM unit tests for pure Kotlin, iOS simulator job for Swift that runs there, `docs/device-checks.md` (SE-04, ARC-15) | a catalog integration test calling a platform channel that already exists in kit (core `ScreenAwake` or `Haptics`, PLT-9d) passes on API 34; deleting it turns the job red. The `bmgr` restore test belongs to PLT-20, which needs this host (round-2 review SE-113); `device-checks.md` is a maintainer protocol list, not a done-when (CR-02) | PLT-17 | new |
+| **breathe** (app 2): PLT-30, PLT-31a/b and PLT-32a…e land first for it (listed under interval-timer, ids kept; specs/breathe.md R1) | | | | | |
 | **compass, level** | | | | | |
 | PLT-17a | kit | `serenity_sensors` API (`TiltReading`, `GravitySample`, `Heading` with both axes, pitch, roll and timestamp), fakes, `CircularSmoother`/`Hysteresis`, `PointingAxisSelector` (round 3b) | fixture tests (flat, tilted, upright, landscape, 359°→0°); selector fixtures across the 55–65° band (no flapping) | CMP-2, LVL-2 (fakes only) | PLT-16 |
 | PLT-17b | kit | `serenity_sensors` Android native (rotation vector + accuracy, gravity, accel+mag fallback, display-rotation remap; both heading axes and event timestamps) + JVM unit tests of the remap + catalog emulator test (`adb emu sensor set`) | emulator test green incl. a 35° pitch tilt case for both axes; Android heading on a real phone is a `device-checks.md` protocol row (CR-02) | CMP-2 | PLT-16 |
@@ -1817,11 +1823,11 @@ when he wants; es is machine-checked only, unless a reviewer is named (§7.10).
 | PLT-28b | kit | core `StreamWorkerFactory` + `StreamWorker` + `InlineStreamWorker(Factory)`; ds W4 | spawn/push/back-pressure/dispose/error tests; goldens | SND-0 | new (ARC-07) |
 | PLT-29 | kit | `serenity_text` `CsvWriter` (formula-injection escaping on String cells, `num` cells never prefixed) | RFC 4180 + escaping table tests incl. `-2.5` as a number and `"-2.5"` as text | SND-8 | SND-8 kit part, habits' PLT-35 (CSV) |
 | **interval-timer** | | | | | |
-| PLT-30 | kit | `serenity_audio` engine: `AudioEngineFactory`, profiles (applying `AudioSessionPolicy`), loadAsset/loadBytes, play (loopFrames, protect), playAt, tone waveform, PcmSink, outputLatency, interruptions (`shouldResume`), 64 voices, `no_xiph_libs`; SoLoud licence audit; iOS `AUDIO_SESSION_MICROPHONE` switch | scheduling jitter measured on the emulator and logged as a baseline; catalog iOS-simulator `measure` → `playback` → `record` switch test; real-phone latency is a protocol row (CR-02) | INT-1 | PLT-21 + white-noise additions |
-| PLT-31a | kit | `serenity_audio` `CueScheduler` (maxPending), `keepAlive`, `duckOthersDuring`, `SerenitySounds` | 400 BPM × 4 cap test on `FakeAudioEngine` with `FakeClock` | INT-3 | PLT-A2 |
-| PLT-31b | kit | `BackgroundPlayback` + `AudibleSession` (only caller of keepAlive; events incl. `becomingNoisy`, round 3b) + sync `audio.background` (MainActivity) | session event tests incl. becoming-noisy; emulator run with the screen off for 5 min keeps the FGS and session alive; 30 min on a real phone is a protocol row (CR-02) | INT-6 | PLT-22 (BackgroundPlayback) + ARC-08 |
-| PLT-32a | kit | `serenity_time` `SegmentClock` (v-tagged `ClockSnapshot` + fixtures) | every transition, skip/back, extend, restore across boundaries on FakeClock; format fixtures | INT-3 | PLT-A1 |
-| PLT-32b…e | kit | ds W5 part 1 (`TimerRing`, `PhaseList`, `Stepper`, `DurationPicker`, `TransportControls`, `TimerReadout`, `ReorderList`, `SwatchPicker`, `VolumeSlider`), 1–3 per PR | goldens + a11y each | INT-3, INT-4 | PLT-22 (W5) + PLT-A4 |
+| PLT-30 | kit | `serenity_audio` engine: `AudioEngineFactory`, profiles (applying `AudioSessionPolicy`), loadAsset/loadBytes, play (loopFrames, protect), playAt, tone waveform, PcmSink, outputLatency, interruptions (`shouldResume`), 64 voices, `no_xiph_libs`; SoLoud licence audit; iOS `AUDIO_SESSION_MICROPHONE` switch | scheduling jitter measured on the emulator and logged as a baseline; catalog iOS-simulator `measure` → `playback` → `record` switch test; real-phone latency is a protocol row (CR-02) | BRE-3 | PLT-21 + white-noise additions |
+| PLT-31a | kit | `serenity_audio` `CueScheduler` (maxPending), `keepAlive`, `duckOthersDuring`, `SerenitySounds` | 400 BPM × 4 cap test on `FakeAudioEngine` with `FakeClock` | BRE-3 | PLT-A2 |
+| PLT-31b | kit | `BackgroundPlayback` + `AudibleSession` (only caller of keepAlive; events incl. `becomingNoisy`, round 3b) + sync `audio.background` (MainActivity) | session event tests incl. becoming-noisy; emulator run with the screen off for 5 min keeps the FGS and session alive; 30 min on a real phone is a protocol row (CR-02) | BRE-7 | PLT-22 (BackgroundPlayback) + ARC-08 |
+| PLT-32a | kit | `serenity_time` `SegmentClock` (v-tagged `ClockSnapshot` + fixtures) | every transition, skip/back, extend, restore across boundaries on FakeClock; format fixtures | BRE-4 | PLT-A1 |
+| PLT-32b…e | kit | ds W5 part 1 (`TimerRing`, `PhaseList`, `Stepper`, `DurationPicker`, `TransportControls`, `TimerReadout`, `ReorderList`, `SwatchPicker`, `VolumeSlider`), 1–3 per PR | goldens + a11y each | BRE-5 (`Stepper`, `TransportControls`, `TimerReadout`, `VolumeSlider`); the rest INT-3, INT-4 | PLT-22 (W5) + PLT-A4 |
 | PLT-33 | kit | `serenity_db`: `DatabaseOpener`, migrate, transaction, export/replace, WAL, busy_timeout, change counter, `MigrationHarness`, `SoftDelete` | harness test with two fixture schemas; soft-delete purge test | INT-7 | PLT-23 |
 | PLT-34 | kit | `serenity_audio` `SpeechRenderer` (native TTS to file, silence trim, `stableHash` cache) + sync `audio.speech` | fake tests; emulator render in en (pt/es voices: protocol row, CR-02) | INT-10 | PLT-A3 |
 | **focus-timer** | | | | | |
@@ -2115,3 +2121,13 @@ The maintainer chose "Keep billing, reword text" (DECISIONS 2026-12-27; kit ADR 
 - §6 derived permissions: `serenity_billing` in the lock derives `BILLING`, `INTERNET`, `ACCESS_NETWORK_STATE`.
 - §7.6 data line per store and billing; no purchases line for apps that sell nothing.
 - Workflows: Gradle on Java 21 in `build-android` and `integration-test` (AGP 9.3 lint with `in_app_purchase_android`).
+
+## Change log, breathe (2026-12-28)
+
+breathe is app 2, after units (maintainer pick, Dec 27; DECISIONS 2026-12-27); `specs/breathe.md`.
+- §2.1: breathe row (time, audio); users time 8, audio 7; no `serenity_permissions`. §2.3 users lines.
+- §7.2: breathe joins the `AudibleSession` row; review note "audible breathing cues while the phone is locked".
+- §7.12: 21 apps on Play; breathe is the 11th iOS submission, after white-noise.
+- §8: "Lands before" of PLT-30, PLT-31a, PLT-31b, PLT-32a and PLT-32b…e moves from INT-x to BRE-x (breathe R1).
+- Kit facts: `CueScheduler` takes a required `clock:` (policy bans `Timer` in `lib/`); `Result`/`Ok`/`Error` live in
+  `serenity_time`, re-exported by `serenity_core` (kit ADR 0009, proposed).
