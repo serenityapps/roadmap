@@ -203,10 +203,19 @@ load_release_secrets() {
     exit 1
   fi
   if command -v keytool >/dev/null 2>&1; then
-    if ! UPLOAD_KEYSTORE_PASSWORD="$SECRET_STORE_PASSWORD" keytool -list -keystore "$keystore" \
-        -storepass:env UPLOAD_KEYSTORE_PASSWORD -alias "$SECRET_ALIAS" >/dev/null 2>&1; then
-      echo "error: keytool can't open $keystore with that password, or it has no '$SECRET_ALIAS' key" >&2
-      exit 1
+    local out
+    if ! out="$(UPLOAD_KEYSTORE_PASSWORD="$SECRET_STORE_PASSWORD" keytool -list -keystore "$keystore" \
+        -storepass:env UPLOAD_KEYSTORE_PASSWORD -alias "$SECRET_ALIAS" 2>&1)"; then
+      if grep -qiE 'unable to locate a java runtime|no java runtime' <<<"$out"; then
+        # macOS ships a keytool stub that only works once a JDK is installed.
+        echo "note: keytool needs Java, which isn't installed here; skipping the keystore password check"
+      else
+        echo "error: keytool couldn't open $keystore with UPLOAD_KEYSTORE_PASSWORD from .env (alias '$SECRET_ALIAS'). keytool said:" >&2
+        grep -v '^Picked up' <<<"$out" | sed 's/^/  /' >&2
+        echo "Check the password in .env (one line, no spaces around it unless they are part of it) and the alias:" >&2
+        echo "  keytool -list -keystore $keystore    (asks for the password and lists the aliases)" >&2
+        exit 1
+      fi
     fi
   fi
   echo "release secrets: $(basename "$keystore"), .env (alias $SECRET_ALIAS), play-sa.json"
