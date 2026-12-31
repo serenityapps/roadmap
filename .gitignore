@@ -1,0 +1,8 @@
+# Release secrets read by scripts/create-repos.sh (never commit them)
+upload.jks
+upload.jsk
+*.jks
+*.keystore
+.env
+.env.*
+play-sa.json

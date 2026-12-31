@@ -8,6 +8,16 @@
 #   ./scripts/create-repos.sh --dry-run  print what would happen, change nothing
 #   ./scripts/create-repos.sh --gates    at store setup, before the first release secret: require code-owner review
 #                                        in kit and workflows (PLATFORM §7.11); refuses until both have CODEOWNERS
+#
+# Release secrets (maintainer, 2026-12-31): put these at the root of this repo folder (all gitignored) and run the
+# script; every app repo then gets its two environments and their secrets, and the gates turn on by themselves:
+#   upload.jks      the upload keystore (upload.jsk is read too)
+#   .env            UPLOAD_KEYSTORE_PASSWORD=...   (optional: UPLOAD_KEY_PASSWORD=..., default the same password;
+#                                                   UPLOAD_KEY_ALIAS=..., default upload)
+#   play-sa.json    the Play service account's JSON key
+# Environments: release-test (main only, no approval: the internal-track upload) gets all five secrets; release (main
+# only, you approve: production) gets PLAY_SERVICE_ACCOUNT_JSON alone. Without the files, environments are still
+# created and no secret is touched. Code-owner review, once on, is never turned off by a later run.
 # Required checks: REQUIRED_CHECKS (app repos, units, app-template), KIT_REQUIRED_CHECKS, WORKFLOWS_REQUIRED_CHECKS,
 # comma-separated, one per code-judging job (PLATFORM §3.6). Unset variables are read from scripts/required-checks.env,
 # which PLT-3 commits; a variable set in the environment overrides the file. Until that file exists no check is
@@ -16,6 +26,7 @@ set -euo pipefail
 
 ORG="serenityapps"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CHECKS_FILE="$SCRIPT_DIR/required-checks.env"
 DRY_RUN=0
 GATES=0
@@ -24,7 +35,7 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run|-n) DRY_RUN=1 ;;
     --gates) GATES=1 ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -113,6 +124,12 @@ apply_ruleset() {
     return
   fi
   id="$(gh api "repos/$ORG/$repo/rulesets" --jq '.[] | select(.name == "main" and .source_type == "Repository") | .id' 2>/dev/null || true)"
+  if [[ -n "$id" && "$code_owner" -eq 0 ]] && gh api "repos/$ORG/$repo/rulesets/$id" \
+      --jq '.rules[] | select(.type == "pull_request") | .parameters.require_code_owner_review' 2>/dev/null | grep -qx true; then
+    # Gates only go one way: a run without --gates never turns code-owner review off again.
+    echo "  keeping code-owner review on $repo"
+    body="$(ruleset_json "$checks" 1)"
+  fi
   if [[ -n "$id" ]]; then
     printf '+ update ruleset %s on %s\n' "$id" "$repo"
     printf '%s' "$body" | gh api -X PUT "repos/$ORG/$repo/rulesets/$id" --input - >/dev/null
@@ -122,21 +139,99 @@ apply_ruleset() {
   fi
 }
 
-# Creates the "release" environment: you as required reviewer, deployments from main only. Secrets come later.
-apply_release_env() {
-  local repo="$1"
+# Creates or updates one environment with deployments from main only. $1 repo, $2 name, $3 1 = you must approve.
+apply_env() {
+  local repo="$1" env="$2" approve="$3" reviewers='[]'
+  [[ "$approve" -eq 1 ]] && reviewers="[{\"type\":\"User\",\"id\":$MY_ID}]"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    printf '+ environment "release" on %s (reviewer: you; branch: main)\n' "$repo"
+    printf '+ environment "%s" on %s (approval: %s; branch: main)\n' "$env" "$repo" "$( [[ "$approve" -eq 1 ]] && echo you || echo none)"
     return
   fi
-  printf '+ environment release on %s\n' "$repo"
-  printf '{"reviewers":[{"type":"User","id":%s}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$MY_ID" |
-    gh api -X PUT "repos/$ORG/$repo/environments/release" --input - >/dev/null
-  if ! gh api "repos/$ORG/$repo/environments/release/deployment-branch-policies" \
+  printf '+ environment %s on %s\n' "$env" "$repo"
+  printf '{"reviewers":%s,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$reviewers" |
+    gh api -X PUT "repos/$ORG/$repo/environments/$env" --input - >/dev/null
+  if ! gh api "repos/$ORG/$repo/environments/$env/deployment-branch-policies" \
       --jq '.branch_policies[].name' | grep -qx 'main'; then
-    gh api -X POST "repos/$ORG/$repo/environments/release/deployment-branch-policies" \
+    gh api -X POST "repos/$ORG/$repo/environments/$env/deployment-branch-policies" \
       -f name=main -f type=branch >/dev/null
   fi
+}
+
+# release-test: the internal-track upload, no approval. release: production, you approve (workflows publish-play.yml).
+apply_release_envs() {
+  apply_env "$1" release-test 0
+  apply_env "$1" release 1
+}
+
+# Reads upload.jks (or upload.jsk), .env and play-sa.json from the repo root into HAVE_SECRETS and the SECRET_* values.
+# .env is parsed, not sourced: only the three keys below count, and nothing in it runs.
+HAVE_SECRETS=0
+load_release_secrets() {
+  local keystore="" line key value
+  for f in upload.jks upload.jsk; do
+    [[ -f "$ROOT_DIR/$f" ]] && { keystore="$ROOT_DIR/$f"; break; }
+  done
+  if [[ -z "$keystore" && ! -f "$ROOT_DIR/.env" && ! -f "$ROOT_DIR/play-sa.json" ]]; then
+    echo "note: no upload.jks, .env or play-sa.json in $ROOT_DIR; release secrets left as they are"
+    return
+  fi
+  [[ -n "$keystore" ]] || { echo "error: no upload.jks (or upload.jsk) in $ROOT_DIR" >&2; exit 1; }
+  [[ -f "$ROOT_DIR/.env" ]] || { echo "error: no .env in $ROOT_DIR (UPLOAD_KEYSTORE_PASSWORD=...)" >&2; exit 1; }
+  [[ -f "$ROOT_DIR/play-sa.json" ]] || { echo "error: no play-sa.json in $ROOT_DIR (the Play service account's JSON key)" >&2; exit 1; }
+  SECRET_STORE_PASSWORD=""; SECRET_KEY_PASSWORD=""; SECRET_ALIAS="upload"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(UPLOAD_KEYSTORE_PASSWORD|UPLOAD_KEY_PASSWORD|UPLOAD_KEY_ALIAS)[[:space:]]*=(.*)$ ]] || continue
+    key="${BASH_REMATCH[2]}"
+    value="${BASH_REMATCH[3]}"
+    value="${value#"${value%%[![:space:]]*}"}"; value="${value%"${value##*[![:space:]]}"}"
+    if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then value="${value:1:${#value}-2}"; fi
+    case "$key" in
+      UPLOAD_KEYSTORE_PASSWORD) SECRET_STORE_PASSWORD="$value" ;;
+      UPLOAD_KEY_PASSWORD) SECRET_KEY_PASSWORD="$value" ;;
+      UPLOAD_KEY_ALIAS) SECRET_ALIAS="$value" ;;
+    esac
+  done <"$ROOT_DIR/.env"
+  [[ -n "$SECRET_STORE_PASSWORD" ]] || { echo "error: .env has no UPLOAD_KEYSTORE_PASSWORD" >&2; exit 1; }
+  [[ -n "$SECRET_KEY_PASSWORD" ]] || SECRET_KEY_PASSWORD="$SECRET_STORE_PASSWORD"
+  # base64 without -w0 and with the newlines removed, so it works the same on macOS and Linux.
+  SECRET_KEYSTORE="$(base64 <"$keystore" | tr -d '\n\r')"
+  [[ -n "$SECRET_KEYSTORE" ]] || { echo "error: $keystore is empty or base64 failed" >&2; exit 1; }
+  SECRET_SA="$(cat "$ROOT_DIR/play-sa.json")"
+  if ! grep -q '"private_key"' <<<"$SECRET_SA" || ! grep -q '"client_email"' <<<"$SECRET_SA"; then
+    echo "error: play-sa.json doesn't look like a service account key (no private_key or client_email)" >&2
+    exit 1
+  fi
+  if command -v keytool >/dev/null 2>&1; then
+    if ! UPLOAD_KEYSTORE_PASSWORD="$SECRET_STORE_PASSWORD" keytool -list -keystore "$keystore" \
+        -storepass:env UPLOAD_KEYSTORE_PASSWORD -alias "$SECRET_ALIAS" >/dev/null 2>&1; then
+      echo "error: keytool can't open $keystore with that password, or it has no '$SECRET_ALIAS' key" >&2
+      exit 1
+    fi
+  fi
+  echo "release secrets: $(basename "$keystore"), .env (alias $SECRET_ALIAS), play-sa.json"
+  HAVE_SECRETS=1
+}
+
+# Sets one environment secret from stdin (never on the command line). $1 repo, $2 environment, $3 name, $4 value.
+set_secret() {
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    printf '+ secret %s in %s/%s\n' "$3" "$1" "$2"
+    return
+  fi
+  printf '+ secret %s in %s/%s\n' "$3" "$1" "$2"
+  printf '%s' "$4" | gh secret set "$3" --env "$2" --repo "$ORG/$1" >/dev/null
+}
+
+apply_release_secrets() {
+  local repo="$1"
+  set_secret "$repo" release-test UPLOAD_KEYSTORE "$SECRET_KEYSTORE"
+  set_secret "$repo" release-test UPLOAD_KEYSTORE_PASSWORD "$SECRET_STORE_PASSWORD"
+  set_secret "$repo" release-test UPLOAD_KEY_ALIAS "$SECRET_ALIAS"
+  set_secret "$repo" release-test UPLOAD_KEY_PASSWORD "$SECRET_KEY_PASSWORD"
+  set_secret "$repo" release-test PLAY_SERVICE_ACCOUNT_JSON "$SECRET_SA"
+  # Production only promotes what release-test uploaded, so it gets the service account and never the upload key.
+  set_secret "$repo" release PLAY_SERVICE_ACCOUNT_JSON "$SECRET_SA"
 }
 
 # Reads the three check lists from required-checks.env for any variable not already set (ARC-76). The file is parsed,
@@ -170,6 +265,11 @@ check_codeowners() {
 gh auth status >/dev/null
 MY_ID="$(gh api user --jq .id)"
 load_required_checks
+load_release_secrets
+if [[ "$HAVE_SECRETS" -eq 1 && "$GATES" -eq 0 ]]; then
+  echo "release secrets found: turning the gates on too (code-owner review before any secret, PLATFORM §7.11)"
+  GATES=1
+fi
 [[ "$GATES" -eq 1 ]] && check_codeowners
 
 # 1. Repositories
@@ -202,10 +302,19 @@ for entry in "${APPS[@]}"; do
   apply_ruleset "${entry%%|*}" "$APP_CHECKS" 0
 done
 
-# 3. Release environments (apps only; kit and workflows publish nothing)
-apply_release_env units
+# 3. Release environments (apps only; kit and workflows publish nothing), after the gates so no secret lands first
+apply_release_envs units
 for entry in "${APPS[@]}"; do
-  apply_release_env "${entry%%|*}"
+  apply_release_envs "${entry%%|*}"
 done
 
-echo "done. Store secrets are added per app at store setup (MAINTAINER.md §5 and §6)."
+# 4. Release secrets, when the files are at the repo root
+if [[ "$HAVE_SECRETS" -eq 1 ]]; then
+  apply_release_secrets units
+  for entry in "${APPS[@]}"; do
+    apply_release_secrets "${entry%%|*}"
+  done
+  echo "done. Every app repo has its release-test and release secrets."
+else
+  echo "done. No release secrets set (see the top of this script)."
+fi
